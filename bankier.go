@@ -92,12 +92,7 @@ func parseBankierQuotes(body io.Reader, path string, location *time.Location) ([
 			if row.DataAtom != atom.Tr {
 				continue
 			}
-			var cells []*html.Node
-			for cell := range row.ChildNodes() {
-				if cell.DataAtom == atom.Th || cell.DataAtom == atom.Td {
-					cells = append(cells, cell)
-				}
-			}
+			cells := quoteHTMLRowCells(row)
 			if len(cells) == 0 {
 				continue
 			}
@@ -105,7 +100,7 @@ func parseBankierQuotes(body io.Reader, path string, location *time.Location) ([
 				columns = make(map[string]int, len(cells))
 				symbolColumn = -1
 				for index, cell := range cells {
-					label := strings.Join(strings.Fields(bankierText(cell)), " ")
+					label := strings.Join(strings.Fields(quoteHTMLText(cell)), " ")
 					columns[label] = index
 					switch label {
 					case "Spółka", "Walor", "Fundusz":
@@ -144,7 +139,7 @@ func parseBankierQuotes(body io.Reader, path string, location *time.Location) ([
 }
 
 func hasBankierTableClass(table *html.Node) bool {
-	for _, class := range strings.Fields(bankierAttribute(table, "class")) {
+	for _, class := range strings.Fields(quoteHTMLAttribute(table, "class")) {
 		if class == "m-quotes-data-table" {
 			return true
 		}
@@ -152,31 +147,12 @@ func hasBankierTableClass(table *html.Node) bool {
 	return false
 }
 
-func bankierAttribute(node *html.Node, key string) string {
-	for _, attr := range node.Attr {
-		if attr.Key == key {
-			return attr.Val
-		}
-	}
-	return ""
-}
-
-func bankierText(node *html.Node) string {
-	var value strings.Builder
-	for child := range node.Descendants() {
-		if child.Type == html.TextNode {
-			value.WriteString(child.Data)
-		}
-	}
-	return strings.TrimSpace(value.String())
-}
-
 func bankierSymbol(cell *html.Node, path string) string {
 	for link := range cell.Descendants() {
 		if link.DataAtom != atom.A {
 			continue
 		}
-		href, err := url.Parse(bankierAttribute(link, "href"))
+		href, err := url.Parse(quoteHTMLAttribute(link, "href"))
 		if err != nil {
 			continue
 		}
@@ -189,7 +165,7 @@ func bankierSymbol(cell *html.Node, path string) string {
 		}
 	}
 	if path == bankierBondsPath {
-		return strings.ToUpper(bankierText(cell))
+		return strings.ToUpper(quoteHTMLText(cell))
 	}
 	return ""
 }
@@ -213,7 +189,7 @@ func parseBankierRow(symbol string, cells []*html.Node, columns map[string]int, 
 
 	value := func(column string) string {
 		if index, ok := columns[column]; ok && index < len(cells) {
-			return bankierText(cells[index])
+			return quoteHTMLText(cells[index])
 		}
 		return ""
 	}
