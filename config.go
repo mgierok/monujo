@@ -5,6 +5,7 @@ import (
 
 	"github.com/cep21/xdgbasedir"
 	"github.com/json-iterator/go"
+	"github.com/mgierok/monujo/internal/quoteproviders"
 )
 
 type config struct {
@@ -31,16 +32,7 @@ type sysConf struct {
 	Pgdump string
 }
 
-type appConf struct {
-	Alphavantagekey  string
-	EODHDAPIKey      string
-	EODHDInstruments map[string]eodhdInstrumentConf
-}
-
-type eodhdInstrumentConf struct {
-	Symbol       string
-	PriceDivisor *float64
-}
+type appConf quoteproviders.Config
 
 func NewConfig(env string) (Config, error) {
 	c := new(config)

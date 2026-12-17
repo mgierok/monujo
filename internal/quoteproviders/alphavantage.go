@@ -1,4 +1,4 @@
-package monujo
+package quoteproviders
 
 import (
 	"context"
@@ -14,8 +14,6 @@ import (
 	"time"
 )
 
-type Alphavantage Source
-
 var (
 	errAlphaVantageAuth  = errors.New("invalid API key")
 	errAlphaVantageLimit = errors.New("API request limit reached")
@@ -29,7 +27,7 @@ type alphaVantageDailyPrice struct {
 	Volume string `json:"5. volume"`
 }
 
-func (s Alphavantage) alphavantage(securities Securities, quotes chan Quote, key string) {
+func updateAlphaVantageQuotes(instruments []Instrument, key string, publish func(Quote)) {
 	key = strings.TrimSpace(key)
 	if key == "" {
 		fmt.Println("Alpha Vantage: set Alphavantagekey in app.json")
@@ -42,7 +40,7 @@ func (s Alphavantage) alphavantage(securities Securities, quotes chan Quote, key
 			return http.ErrUseLastResponse
 		},
 	}
-	for _, security := range securities {
+	for _, security := range instruments {
 		quote, err := fetchAlphaVantageQuote(client, security, key)
 		if err != nil {
 			fmt.Printf("Alpha Vantage %s: %v\n", strings.TrimSpace(security.Ticker), err)
@@ -51,11 +49,11 @@ func (s Alphavantage) alphavantage(securities Securities, quotes chan Quote, key
 			}
 			continue
 		}
-		quotes <- quote
+		publish(quote)
 	}
 }
 
-func fetchAlphaVantageQuote(client *http.Client, security Security, key string) (Quote, error) {
+func fetchAlphaVantageQuote(client *http.Client, security Instrument, key string) (Quote, error) {
 	symbol := strings.TrimSuffix(strings.TrimSpace(security.Ticker), ".US")
 	if providerSymbol := strings.TrimSpace(security.ProviderTicker.String); security.ProviderTicker.Valid && providerSymbol != "" {
 		symbol = providerSymbol

@@ -1,4 +1,4 @@
-package monujo
+package quoteproviders
 
 import (
 	"fmt"
@@ -16,9 +16,7 @@ import (
 
 const generaliQuotesURL = "https://www.transakcje.generali-investments.pl/transakcje.generali-investments/portfel/notowaniaFunduszy.do"
 
-type Generali Source
-
-func (s Generali) update(securities Securities, quotes chan Quote) {
+func updateGeneraliQuotes(instruments []Instrument, publish func(Quote)) {
 	client := &http.Client{Timeout: 15 * time.Second}
 	latest, err := fetchGeneraliQuotes(client)
 	if err != nil {
@@ -28,7 +26,7 @@ func (s Generali) update(securities Securities, quotes chan Quote) {
 		return
 	}
 
-	for _, security := range securities {
+	for _, security := range instruments {
 		symbol := strings.TrimSpace(security.Ticker)
 		if providerSymbol := strings.TrimSpace(security.ProviderTicker.String); security.ProviderTicker.Valid && providerSymbol != "" {
 			symbol = providerSymbol
@@ -39,7 +37,7 @@ func (s Generali) update(securities Securities, quotes chan Quote) {
 			continue
 		}
 		quote.Ticker = security.Ticker
-		quotes <- quote
+		publish(quote)
 	}
 }
 

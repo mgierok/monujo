@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
+	"github.com/mgierok/monujo/internal/quoteproviders"
 )
 
 type Repository struct {
@@ -155,16 +156,7 @@ func (r *Repository) Portfolios() (Portfolios, error) {
 	return portfolios, err
 }
 
-type Quote struct {
-	Ticker  string    `db:"ticker"`
-	Date    time.Time `db:"date"`
-	Open    float64   `db:"open"`
-	High    float64   `db:"high"`
-	Low     float64   `db:"low"`
-	Close   float64   `db:"close"`
-	Volume  float64   `db:"volume"`
-	OpenInt float64   `db:"openint"`
-}
+type Quote quoteproviders.Quote
 
 type Quotes []Quote
 
@@ -268,24 +260,26 @@ type Source struct {
 	Name string `db:"name"`
 }
 
-type Bankier Source
+type (
+	Alphavantage Source
+	Bankier      Source
+	Generali     Source
+)
 
 type Sources []Source
 
 func (s Source) Update(securities Securities, quotes chan Quote, wg *sync.WaitGroup, config appConf) {
 	defer wg.Done()
-	if s.Name == "alphavantage" {
-		ss := Alphavantage(s)
-		ss.alphavantage(securities, quotes, config.Alphavantagekey)
-	} else if s.Name == eodhdSource {
-		updateEODHDQuotes(securities, quotes, config)
-	} else if s.Name == "bankier" {
-		ss := Bankier(s)
-		ss.update(securities, quotes)
-	} else if s.Name == "generali" {
-		ss := Generali(s)
-		ss.update(securities, quotes)
+	instruments := make([]quoteproviders.Instrument, len(securities))
+	for i, security := range securities {
+		instruments[i] = quoteproviders.Instrument{
+			Ticker:         security.Ticker,
+			ProviderTicker: security.ProviderTicker,
+		}
 	}
+	quoteproviders.Update(s.Name, instruments, quoteproviders.Config(config), func(quote quoteproviders.Quote) {
+		quotes <- Quote(quote)
+	})
 }
 
 func (r *Repository) Sources() (Sources, error) {

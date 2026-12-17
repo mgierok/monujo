@@ -1,4 +1,4 @@
-package monujo
+package quoteproviders
 
 import (
 	"context"
@@ -12,8 +12,6 @@ import (
 	"strings"
 	"time"
 )
-
-const eodhdSource = "eodhd"
 
 var (
 	errEODHDAuth  = errors.New("invalid API token")
@@ -29,7 +27,7 @@ type eodhdDailyPrice struct {
 	Volume float64 `json:"volume"`
 }
 
-func updateEODHDQuotes(securities Securities, quotes chan Quote, config appConf) {
+func updateEODHDQuotes(instruments []Instrument, config Config, publish func(Quote)) {
 	config.EODHDAPIKey = strings.TrimSpace(config.EODHDAPIKey)
 	if config.EODHDAPIKey == "" {
 		fmt.Println("EODHD: set EODHDAPIKey in app.json")
@@ -43,7 +41,7 @@ func updateEODHDQuotes(securities Securities, quotes chan Quote, config appConf)
 		},
 	}
 	now := time.Now()
-	for _, security := range securities {
+	for _, security := range instruments {
 		quote, err := fetchEODHDQuote(client, security, config, now)
 		if err != nil {
 			fmt.Printf("EODHD %s: %v\n", strings.TrimSpace(security.Ticker), err)
@@ -52,11 +50,11 @@ func updateEODHDQuotes(securities Securities, quotes chan Quote, config appConf)
 			}
 			continue
 		}
-		quotes <- quote
+		publish(quote)
 	}
 }
 
-func fetchEODHDQuote(client *http.Client, security Security, config appConf, now time.Time) (Quote, error) {
+func fetchEODHDQuote(client *http.Client, security Instrument, config Config, now time.Time) (Quote, error) {
 	symbol := strings.TrimSpace(security.Ticker)
 	instrument := config.EODHDInstruments[symbol]
 	if legacySymbol := strings.TrimSpace(instrument.Symbol); legacySymbol != "" {

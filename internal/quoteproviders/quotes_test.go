@@ -1,4 +1,4 @@
-package monujo
+package quoteproviders
 
 import "net/http"
 

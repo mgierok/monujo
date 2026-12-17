@@ -1,4 +1,4 @@
-package monujo
+package quoteproviders
 
 import (
 	"fmt"
@@ -19,7 +19,7 @@ const (
 	bankierFundsPath = "/fundusze/notowania/wszystkie"
 )
 
-func (s Bankier) update(securities Securities, quotes chan Quote) {
+func updateBankierQuotes(instruments []Instrument, publish func(Quote)) {
 	location, err := time.LoadLocation("Europe/Warsaw")
 	if err != nil {
 		fmt.Printf("Bankier: %v\n", err)
@@ -48,7 +48,7 @@ func (s Bankier) update(securities Securities, quotes chan Quote) {
 		}
 	}
 
-	for _, security := range securities {
+	for _, security := range instruments {
 		symbol := strings.ToUpper(strings.TrimSpace(security.ProviderTicker.String))
 		quote, ok := latest[symbol]
 		if !security.ProviderTicker.Valid || !ok {
@@ -56,7 +56,7 @@ func (s Bankier) update(securities Securities, quotes chan Quote) {
 			continue
 		}
 		quote.Ticker = security.Ticker
-		quotes <- quote
+		publish(quote)
 	}
 }
 

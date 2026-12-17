@@ -1,4 +1,4 @@
-package monujo
+package quoteproviders
 
 import (
 	"database/sql"
@@ -26,7 +26,7 @@ func TestFetchAlphaVantageQuote(t *testing.T) {
 		{name: "portfolio ticker", symbol: "IBM"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			security := Security{Ticker: "IBM.US      ", ProviderTicker: test.override}
+			security := Instrument{Ticker: "IBM.US      ", ProviderTicker: test.override}
 			client := &http.Client{Transport: quoteTestTransport(func(request *http.Request) (*http.Response, error) {
 				if request.URL.Scheme != "https" || request.URL.Host != "www.alphavantage.co" || request.URL.Path != "/query" {
 					t.Fatal("unexpected Alpha Vantage endpoint")
@@ -91,7 +91,7 @@ func TestFetchAlphaVantageQuoteRejectsUnusableResponses(t *testing.T) {
 			client := &http.Client{Transport: quoteTestTransport(func(_ *http.Request) (*http.Response, error) {
 				return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(test.body))}, nil
 			})}
-			quote, err := fetchAlphaVantageQuote(client, Security{Ticker: "IBM.US"}, key)
+			quote, err := fetchAlphaVantageQuote(client, Instrument{Ticker: "IBM.US"}, key)
 			if err == nil || quote != (Quote{}) {
 				t.Fatalf("expected an error and no quote, got %+v and %v", quote, err)
 			}
