@@ -2,11 +2,7 @@ package monujo
 
 import (
 	"database/sql"
-	"encoding/csv"
 	"fmt"
-	"io/ioutil"
-	"net/http"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -272,17 +268,13 @@ type Source struct {
 	Name string `db:"name"`
 }
 
-type Stooq Source
 type Bankier Source
 
 type Sources []Source
 
 func (s Source) Update(securities Securities, quotes chan Quote, wg *sync.WaitGroup, config appConf) {
 	defer wg.Done()
-	if s.Name == "stooq" {
-		ss := Stooq(s)
-		ss.stooq(securities, quotes)
-	} else if s.Name == "alphavantage" {
+	if s.Name == "alphavantage" {
 		ss := Alphavantage(s)
 		ss.alphavantage(securities, quotes, config.Alphavantagekey)
 	} else if s.Name == eodhdSource {
@@ -293,51 +285,6 @@ func (s Source) Update(securities Securities, quotes chan Quote, wg *sync.WaitGr
 	} else if s.Name == "generali" {
 		ss := Generali(s)
 		ss.update(securities, quotes)
-	}
-}
-
-func (s Stooq) stooq(securities Securities, quotes chan Quote) {
-	const layout = "20060102"
-	now := time.Now()
-	var client http.Client
-	for _, s := range securities {
-		resp, err := client.Get(
-			fmt.Sprintf(
-				"https://stooq.pl/q/d/l/?s=%s&d1=%s&d2=%s&i=d",
-				strings.Trim(strings.ToLower(s.Ticker), " "),
-				now.AddDate(0, 0, -7).Format(layout),
-				now.Format(layout),
-			),
-		)
-		if err != nil {
-			fmt.Printf("Update failed for %s\n", s.Ticker)
-		} else {
-			body, _ := ioutil.ReadAll(resp.Body)
-			csvBody := string(body)
-
-			r := csv.NewReader(strings.NewReader(csvBody))
-
-			records, err := r.ReadAll()
-			if err != nil {
-				fmt.Printf("Ticker: %s Error: %s\n", s.Ticker, err)
-			} else if len(records[0]) == 1 {
-				fmt.Printf("Ticker: %s Error: %s\n", s.Ticker, records[0][0])
-			} else {
-				last := len(records) - 1
-				quote := Quote{
-					Ticker:  s.Ticker,
-					Volume:  0,
-					OpenInt: 0,
-				}
-				quote.Date, _ = time.Parse("2006-01-02", records[last][0])
-				quote.Open, _ = strconv.ParseFloat(records[last][1], 64)
-				quote.High, _ = strconv.ParseFloat(records[last][2], 64)
-				quote.Low, _ = strconv.ParseFloat(records[last][3], 64)
-				quote.Close, _ = strconv.ParseFloat(records[last][4], 64)
-
-				quotes <- quote
-			}
-		}
 	}
 }
 

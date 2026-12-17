@@ -32,6 +32,8 @@ Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/002_rename_prov
 
 Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/003_remove_retired_quote_sources.sql` to remove ING Turbo, StockWatch (`sw`), and Google from `quotes_source`. Any instrument still assigned to one of these sources must be reassigned before applying the migration.
 
+After migration 003, apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/004_remove_stooq_quote_source.sql` to remove Stooq from `quotes_source`. Reassign any instrument still using Stooq before running the migration.
+
 ## Daily international quotes from EODHD
 
 1. If your database predates EODHD, also apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/001_add_eodhd.sql`.
