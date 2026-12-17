@@ -1,7 +1,7 @@
 # monujo
 The investment portfolio
 
-Monujo currently uses PostgreSQL 17.
+Monujo currently uses PostgreSQL 19.
 
 ##Install
 
