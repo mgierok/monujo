@@ -10,12 +10,6 @@ import (
 	"time"
 )
 
-type eodhdTestTransport func(*http.Request) (*http.Response, error)
-
-func (transport eodhdTestTransport) RoundTrip(request *http.Request) (*http.Response, error) {
-	return transport(request)
-}
-
 func TestFetchEODHDQuoteUsesListingAndLatestTradingDate(t *testing.T) {
 	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
 	security := Security{
@@ -29,7 +23,7 @@ func TestFetchEODHDQuoteUsesListingAndLatestTradingDate(t *testing.T) {
 			"VOD.UK": {Symbol: "VOD.US", PriceDivisor: &divisor},
 		},
 	}
-	client := &http.Client{Transport: eodhdTestTransport(func(request *http.Request) (*http.Response, error) {
+	client := &http.Client{Transport: quoteTestTransport(func(request *http.Request) (*http.Response, error) {
 		if request.URL.Host != "eodhd.com" || request.URL.Path != "/api/eod/VOD.LSE" {
 			t.Fatalf("unexpected EODHD route: %s %s", request.URL.Host, request.URL.Path)
 		}
@@ -98,7 +92,7 @@ func TestFetchEODHDQuoteRejectsUnusableResponses(t *testing.T) {
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			client := &http.Client{Transport: eodhdTestTransport(func(request *http.Request) (*http.Response, error) {
+			client := &http.Client{Transport: quoteTestTransport(func(request *http.Request) (*http.Response, error) {
 				if request.URL.Path != "/api/eod/AAPL.US" {
 					t.Fatalf("expected the portfolio ticker as fallback, got %s", request.URL.Path)
 				}
