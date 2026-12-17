@@ -50,7 +50,8 @@ CREATE TYPE quotes_source AS ENUM (
     'alphavantage',
     'bankier',
     'sw',
-    'generali'
+    'generali',
+    'eodhd'
 );
 
 

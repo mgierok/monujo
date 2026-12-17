@@ -32,7 +32,14 @@ type sysConf struct {
 }
 
 type appConf struct {
-	Alphavantagekey string
+	Alphavantagekey  string
+	EODHDAPIKey      string
+	EODHDInstruments map[string]eodhdInstrumentConf
+}
+
+type eodhdInstrumentConf struct {
+	Symbol       string
+	PriceDivisor *float64
 }
 
 func NewConfig(env string) (Config, error) {

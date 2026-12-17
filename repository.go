@@ -302,6 +302,8 @@ func (s Source) Update(securities Securities, quotes chan Quote, wg *sync.WaitGr
 	} else if s.Name == "alphavantage" {
 		ss := Alphavantage(s)
 		ss.alphavantage(securities, quotes, config.Alphavantagekey)
+	} else if s.Name == eodhdSource {
+		updateEODHDQuotes(securities, quotes, config)
 	} else if s.Name == "bankier" {
 		ss := Bankier(s)
 		ss.update(securities, quotes)
