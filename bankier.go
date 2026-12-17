@@ -33,6 +33,7 @@ func (s Bankier) update(securities Securities, quotes chan Quote) {
 		"/gielda/notowania/new-connect",
 		"/gielda/notowania/futures",
 		"/gielda/notowania/indeksy-gpw",
+		"/etf/notowania",
 		bankierBondsPath,
 		bankierFundsPath,
 	} {
