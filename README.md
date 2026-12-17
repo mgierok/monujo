@@ -1,6 +1,8 @@
 # monujo
 The investment portfolio
 
+Monujo currently uses PostgreSQL 17.
+
 ##Install
 
  1. Run **./install.sh**
