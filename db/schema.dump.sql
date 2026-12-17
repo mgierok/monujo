@@ -45,11 +45,8 @@ CREATE TYPE financing_operation AS ENUM (
 
 CREATE TYPE quotes_source AS ENUM (
     'stooq',
-    'google',
-    'ingturbo',
     'alphavantage',
     'bankier',
-    'sw',
     'generali',
     'eodhd'
 );

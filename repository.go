@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io/ioutil"
 	"net/http"
-	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -14,7 +13,6 @@ import (
 	"time"
 
 	"github.com/jmoiron/sqlx"
-	jsoniter "github.com/json-iterator/go"
 )
 
 type Repository struct {
@@ -276,9 +274,6 @@ type Source struct {
 }
 
 type Stooq Source
-type Sw Source
-type Ingturbo Source
-type Google Source
 type Alphavantage Source
 type Bankier Source
 type Generali Source
@@ -290,15 +285,6 @@ func (s Source) Update(securities Securities, quotes chan Quote, wg *sync.WaitGr
 	if s.Name == "stooq" {
 		ss := Stooq(s)
 		ss.stooq(securities, quotes)
-	} else if s.Name == "ingturbo" {
-		ss := Ingturbo(s)
-		ss.ingturbo(securities, quotes)
-	} else if s.Name == "google" {
-		ss := Stooq(s)
-		ss.stooq(securities, quotes)
-	} else if s.Name == "sw" {
-		ss := Sw(s)
-		ss.sw(securities, quotes)
 	} else if s.Name == "alphavantage" {
 		ss := Alphavantage(s)
 		ss.alphavantage(securities, quotes, config.Alphavantagekey)
@@ -358,101 +344,6 @@ func (s Stooq) stooq(securities Securities, quotes chan Quote) {
 	}
 }
 
-func (s Sw) sw(securities Securities, quotes chan Quote) {
-	const layout = "2006-01-02"
-	now := time.Now()
-	var client http.Client
-	for _, s := range securities {
-		symbol := strings.TrimSpace(s.ProviderTicker.String)
-		resp, err := client.Get(
-			fmt.Sprintf(
-				"https://www.stockwatch.pl/obligacje/emitent/xxx/%s",
-				symbol,
-			),
-		)
-		if err != nil {
-			fmt.Printf("Update failed for %s\n", s.Ticker)
-		} else {
-			body, _ := ioutil.ReadAll(resp.Body)
-			regex, _ := regexp.Compile(`(?sU)<input type="text" id="bCourse" value="([0-9,]+)" />`)
-			match := regex.FindStringSubmatch(string(body))
-
-			resp, err = client.PostForm(
-				"https://www.stockwatch.pl/async/BondCalculatorAsync.aspx",
-				url.Values{
-					"bondName":  {symbol},
-					"ticker":    {"xxx"},
-					"brokerage": {"0"},
-					"taxRate":   {"0"},
-					"course":    {match[1]},
-					"date":      {now.Format(layout)},
-					"isPrivate": {"False"},
-				},
-			)
-			body, _ = ioutil.ReadAll(resp.Body)
-
-			regex, _ = regexp.Compile(`(?sU)Cena rozliczeniowa <span>\(PLN\)</span></td>.+<td>([0-9,]+)</td>`)
-			match = regex.FindStringSubmatch(string(body))
-			v, _ := strconv.ParseFloat(strings.Replace(match[1], ",", ".", 1), 64)
-
-			quote := Quote{
-				Ticker:  s.Ticker,
-				Date:    now,
-				Open:    v,
-				High:    v,
-				Low:     v,
-				Close:   v,
-				Volume:  0,
-				OpenInt: 0,
-			}
-
-			quotes <- quote
-		}
-	}
-}
-
-func (s Ingturbo) ingturbo(securities Securities, quotes chan Quote) {
-	type response struct {
-		BidQuotes [][]float64 `json:"BidQuotes"`
-	}
-
-	var client http.Client
-
-	for _, s := range securities {
-		subt := strings.Trim(strings.ToLower(s.Ticker), " ")
-		resp, err := client.Get(
-			fmt.Sprintf(
-				"https://www.ingturbo.pl/services/product/PLINGNV%s/chart?period=intraday",
-				subt[len(s.Ticker)-5:],
-			),
-		)
-		if err != nil {
-			fmt.Printf("Update failed for %s\n", s.Ticker)
-		} else {
-			body, _ := ioutil.ReadAll(resp.Body)
-			var r response
-			_ = jsoniter.Unmarshal(body, &r)
-			if len(r.BidQuotes) == 0 {
-				fmt.Printf("Update failed for %s\n", s.Ticker)
-			} else {
-				v := r.BidQuotes[len(r.BidQuotes)-1][1]
-				quote := Quote{
-					Ticker:  s.Ticker,
-					Date:    time.Now(),
-					Open:    v,
-					High:    v,
-					Low:     v,
-					Close:   v,
-					Volume:  0,
-					OpenInt: 0,
-				}
-
-				quotes <- quote
-			}
-		}
-	}
-}
-
 func (s Alphavantage) alphavantage(securities Securities, quotes chan Quote, key string) {
 	var client http.Client
 	for _, s := range securities {
@@ -490,60 +381,6 @@ func (s Alphavantage) alphavantage(securities Securities, quotes chan Quote, key
 
 				quotes <- quote
 			}
-		}
-	}
-}
-
-func (s Google) google(securities Securities, quotes chan Quote) {
-	type gQuote struct {
-		Ticker   string `json:"t"`
-		Exchange string `json:"e"`
-		Quote    string `json:"l_fix"`
-		QuoteC   string `json:"l"`
-		Date     string `json:"lt_dts"`
-	}
-
-	var gtickers []string
-	var gmap = make(map[string]string)
-	for _, s := range securities {
-		gticker := s.Market + ":" + strings.TrimSuffix(strings.TrimSpace(s.Ticker), ".US")
-		gtickers = append(gtickers, gticker)
-		gmap[gticker] = s.Ticker
-	}
-
-	var client http.Client
-	resp, err := client.Get(
-		fmt.Sprintf(
-			"https://finance.google.com/finance/info?client=ig&q=%s",
-			strings.Join(gtickers, ","),
-		),
-	)
-	if err != nil {
-		fmt.Println("Update from Google failed")
-	} else {
-		body, _ := ioutil.ReadAll(resp.Body)
-		body = body[4:] // remove comment sign at the beginning of response
-
-		var gQuotes []gQuote
-		_ = jsoniter.Unmarshal(body, &gQuotes)
-
-		for _, gQuote := range gQuotes {
-			v, _ := strconv.ParseFloat(gQuote.Quote, 64)
-			if v == 0 {
-				v, _ = strconv.ParseFloat(gQuote.QuoteC, 64)
-			}
-			quote := Quote{
-				Ticker:  gmap[gQuote.Exchange+":"+gQuote.Ticker],
-				Open:    v,
-				High:    v,
-				Low:     v,
-				Close:   v,
-				Volume:  0,
-				OpenInt: 0,
-			}
-			quote.Date, _ = time.Parse("2006-01-02T15:04:05Z", gQuote.Date)
-
-			quotes <- quote
 		}
 	}
 }

@@ -28,7 +28,9 @@ The investment portfolio
 
 ## Quote provider symbols
 
-Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/002_rename_provider_ticker.sql` to an existing database. The migration renames `ticker_bankier` to `provider_ticker` and preserves the symbols used by Bankier and StockWatch. For a new instrument, enter the symbol at the **Ticker at quote provider** prompt.
+Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/002_rename_provider_ticker.sql` to an existing database. The migration renames `ticker_bankier` to `provider_ticker` and preserves existing symbols. For a new instrument, enter the symbol at the **Ticker at quote provider** prompt.
+
+Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/003_remove_retired_quote_sources.sql` to remove ING Turbo, StockWatch (`sw`), and Google from `quotes_source`. Any instrument still assigned to one of these sources must be reassigned before applying the migration.
 
 ## Daily international quotes from EODHD
 
