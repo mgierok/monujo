@@ -239,7 +239,7 @@ CREATE TABLE securities (
     market character varying(8) NOT NULL,
     leverage numeric DEFAULT 1 NOT NULL,
     quotes_source quotes_source NOT NULL,
-    ticker_bankier character(12)
+    provider_ticker text
 );
 
 

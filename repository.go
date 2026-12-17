@@ -191,13 +191,13 @@ func (r *Repository) StoreLatestQuote(quote Quote) (string, error) {
 }
 
 type Security struct {
-	Ticker        string         `db:"ticker"`
-	ShortName     string         `db:"short_name"`
-	FullName      string         `db:"full_name"`
-	Market        string         `db:"market"`
-	Leverage      float64        `db:"leverage"`
-	QuotesSource  string         `db:"quotes_source"`
-	TickerBankier sql.NullString `db:"ticker_bankier"`
+	Ticker         string         `db:"ticker"`
+	ShortName      string         `db:"short_name"`
+	FullName       string         `db:"full_name"`
+	Market         string         `db:"market"`
+	Leverage       float64        `db:"leverage"`
+	QuotesSource   string         `db:"quotes_source"`
+	ProviderTicker sql.NullString `db:"provider_ticker"`
 }
 
 type Securities []Security
@@ -231,7 +231,7 @@ func (r *Repository) Securities(tickers []string) (Securities, error) {
 				market,
 				leverage,
 				quotes_source,
-				ticker_bankier
+				provider_ticker
 			FROM securities
 			WHERE ticker IN (?)
 			`,
@@ -248,7 +248,7 @@ func (r *Repository) Securities(tickers []string) (Securities, error) {
 				market,
 				leverage,
 				quotes_source,
-				ticker_bankier
+				provider_ticker
 			FROM securities`
 		err = r.db.Select(&s, query)
 	}
@@ -258,8 +258,8 @@ func (r *Repository) Securities(tickers []string) (Securities, error) {
 
 func (r *Repository) StoreSecurity(s Security) (string, error) {
 	stmt, err := r.db.PrepareNamed(`
-		INSERT INTO securities (ticker, short_name, full_name, market, leverage, quotes_source, ticker_bankier)
-		VALUES (:ticker, :short_name, :full_name, :market, :leverage, :quotes_source, :ticker_bankier)
+		INSERT INTO securities (ticker, short_name, full_name, market, leverage, quotes_source, provider_ticker)
+		VALUES (:ticker, :short_name, :full_name, :market, :leverage, :quotes_source, :provider_ticker)
 		RETURNING ticker
 	`)
 
@@ -363,10 +363,11 @@ func (s Sw) sw(securities Securities, quotes chan Quote) {
 	now := time.Now()
 	var client http.Client
 	for _, s := range securities {
+		symbol := strings.TrimSpace(s.ProviderTicker.String)
 		resp, err := client.Get(
 			fmt.Sprintf(
 				"https://www.stockwatch.pl/obligacje/emitent/xxx/%s",
-				strings.Trim(s.TickerBankier.String, " "),
+				symbol,
 			),
 		)
 		if err != nil {
@@ -379,9 +380,7 @@ func (s Sw) sw(securities Securities, quotes chan Quote) {
 			resp, err = client.PostForm(
 				"https://www.stockwatch.pl/async/BondCalculatorAsync.aspx",
 				url.Values{
-					"bondName": {
-						strings.Trim(s.TickerBankier.String, " "),
-					},
+					"bondName":  {symbol},
 					"ticker":    {"xxx"},
 					"brokerage": {"0"},
 					"taxRate":   {"0"},

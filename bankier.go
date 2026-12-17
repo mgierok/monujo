@@ -49,10 +49,10 @@ func (s Bankier) update(securities Securities, quotes chan Quote) {
 	}
 
 	for _, security := range securities {
-		symbol := strings.ToUpper(strings.TrimSpace(security.TickerBankier.String))
+		symbol := strings.ToUpper(strings.TrimSpace(security.ProviderTicker.String))
 		quote, ok := latest[symbol]
-		if !security.TickerBankier.Valid || !ok {
-			fmt.Printf("Bankier: no quote for %s (ticker_bankier: %q)\n", security.Ticker, symbol)
+		if !security.ProviderTicker.Valid || !ok {
+			fmt.Printf("Bankier: no quote for %s (provider_ticker: %q)\n", security.Ticker, symbol)
 			continue
 		}
 		quote.Ticker = security.Ticker

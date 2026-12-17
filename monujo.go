@@ -571,8 +571,8 @@ func (m *monujo) securityDetails(ticker string) {
 	s.Market = m.input.String("Market")
 	s.Leverage = m.input.Float("Leverage", 1)
 	s.QuotesSource = m.input.String("Quotes source")
-	tb := m.input.String("Ticker Bankier", "")
-	s.TickerBankier = sql.NullString{String: tb, Valid: true}
+	symbol := strings.TrimSpace(m.input.String("Ticker at quote provider", ""))
+	s.ProviderTicker = sql.NullString{String: symbol, Valid: symbol != ""}
 
 	t, err := m.repository.StoreSecurity(s)
 	log.PanicIfError(err)

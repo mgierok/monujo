@@ -26,28 +26,26 @@ The investment portfolio
  3. Download latest daily quotes
  4. Run **./scripts/update_latest_quotes [path_to_downloaded_file]**
 
+## Quote provider symbols
+
+Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/002_rename_provider_ticker.sql` to an existing database. The migration renames `ticker_bankier` to `provider_ticker` and preserves the symbols used by Bankier and StockWatch. For a new instrument, enter the symbol at the **Ticker at quote provider** prompt.
+
 ## Daily international quotes from EODHD
 
-1. Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/001_add_eodhd.sql` to an existing database. This adds `eodhd` as a valid value for `quotes_source`.
+1. If your database predates EODHD, also apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/001_add_eodhd.sql`.
 2. Add `"EODHDAPIKey": "YOUR_TOKEN"` to the existing `monujo/app.json` configuration, or `app.json.<env>` when using `-env`.
-3. Assign the `eodhd` quote source to each instrument. Monujo uses the existing `ticker` as the EODHD symbol by default.
+3. Assign the `eodhd` quote source to each instrument. Use `provider_ticker` to set its EODHD symbol explicitly. If you have no override for an instrument, Monujo uses its portfolio ticker.
 
    ```sql
    UPDATE securities
-   SET quotes_source = 'eodhd'
+   SET quotes_source = 'eodhd', provider_ticker = NULL
    WHERE ticker = 'AAPL.US';
+
+   UPDATE securities
+   SET quotes_source = 'eodhd', provider_ticker = trim(ticker) || '.FOREX'
+   WHERE ticker IN ('USDPLN', 'EURPLN');
    ```
 
-   Add optional per-ticker settings in `app.json` when the EODHD symbol differs or the price needs unit conversion. For example, use `PriceDivisor` of 100 when EODHD reports the price in pence and your portfolio records it in pounds.
-
-   ```json
-   {
-     "EODHDAPIKey": "YOUR_TOKEN",
-     "EODHDInstruments": {
-       "SAP.DE": { "Symbol": "SAP.XETRA" },
-       "VOD.UK": { "Symbol": "VOD.LSE", "PriceDivisor": 100 }
-     }
-   }
-   ```
+   Existing `EODHDInstruments` `Symbol` entries in `app.json` still apply when `provider_ticker` is empty. For unit conversion, set `PriceDivisor` in `EODHDInstruments` by portfolio ticker. Use 100 when EODHD reports the price in pence and your portfolio records it in pounds.
 
 4. Choose **Update Quotes** and select `eodhd`. The importer saves the latest daily OHLC and volume under the existing portfolio ticker. Each instrument uses one API call per update. The free plan allows 20 calls per day.

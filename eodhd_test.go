@@ -1,6 +1,7 @@
 package monujo
 
 import (
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
@@ -17,12 +18,15 @@ func (transport eodhdTestTransport) RoundTrip(request *http.Request) (*http.Resp
 
 func TestFetchEODHDQuoteUsesListingAndLatestTradingDate(t *testing.T) {
 	now := time.Date(2026, 12, 17, 9, 0, 0, 0, time.UTC)
-	ticker := "VOD.UK      "
+	security := Security{
+		Ticker:         "VOD.UK      ",
+		ProviderTicker: sql.NullString{String: " VOD.LSE ", Valid: true},
+	}
 	divisor := 100.0
 	config := appConf{
 		EODHDAPIKey: "demo+&token",
 		EODHDInstruments: map[string]eodhdInstrumentConf{
-			"VOD.UK": {Symbol: " VOD.LSE ", PriceDivisor: &divisor},
+			"VOD.UK": {Symbol: "VOD.US", PriceDivisor: &divisor},
 		},
 	}
 	client := &http.Client{Transport: eodhdTestTransport(func(request *http.Request) (*http.Response, error) {
@@ -47,12 +51,12 @@ func TestFetchEODHDQuoteUsesListingAndLatestTradingDate(t *testing.T) {
 			{"date":"2026-12-15","open":100,"high":115,"low":95,"close":110,"volume":14}
 		]`))}, nil
 	})}
-	quote, err := fetchEODHDQuote(client, ticker, config, now)
+	quote, err := fetchEODHDQuote(client, security, config, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := Quote{
-		Ticker: ticker,
+		Ticker: security.Ticker,
 		Date:   time.Date(2026, 12, 16, 0, 0, 0, 0, time.UTC),
 		Open:   1.10,
 		High:   1.25,
@@ -62,6 +66,13 @@ func TestFetchEODHDQuoteUsesListingAndLatestTradingDate(t *testing.T) {
 	}
 	if quote != want {
 		t.Fatalf("got %+v, want %+v", quote, want)
+	}
+
+	security.ProviderTicker = sql.NullString{}
+	config.EODHDInstruments["VOD.UK"] = eodhdInstrumentConf{Symbol: "VOD.LSE", PriceDivisor: &divisor}
+	quote, err = fetchEODHDQuote(client, security, config, now)
+	if quote != want || err != nil {
+		t.Fatalf("legacy config returned %+v and %v, want %+v", quote, err, want)
 	}
 }
 
@@ -93,7 +104,7 @@ func TestFetchEODHDQuoteRejectsUnusableResponses(t *testing.T) {
 				}
 				return &http.Response{StatusCode: test.status, Body: io.NopCloser(strings.NewReader(test.body))}, nil
 			})}
-			quote, err := fetchEODHDQuote(client, "AAPL.US     ", appConf{EODHDAPIKey: "demo"}, now)
+			quote, err := fetchEODHDQuote(client, Security{Ticker: "AAPL.US     "}, appConf{EODHDAPIKey: "demo"}, now)
 			if err == nil || quote != (Quote{}) {
 				t.Fatalf("expected an error and no quote, got %+v and %v", quote, err)
 			}

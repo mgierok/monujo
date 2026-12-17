@@ -44,7 +44,7 @@ func updateEODHDQuotes(securities Securities, quotes chan Quote, config appConf)
 	}
 	now := time.Now()
 	for _, security := range securities {
-		quote, err := fetchEODHDQuote(client, security.Ticker, config, now)
+		quote, err := fetchEODHDQuote(client, security, config, now)
 		if err != nil {
 			fmt.Printf("EODHD %s: %v\n", strings.TrimSpace(security.Ticker), err)
 			if errors.Is(err, errEODHDAuth) || errors.Is(err, errEODHDLimit) {
@@ -56,15 +56,18 @@ func updateEODHDQuotes(securities Securities, quotes chan Quote, config appConf)
 	}
 }
 
-func fetchEODHDQuote(client *http.Client, ticker string, config appConf, now time.Time) (Quote, error) {
-	symbol := strings.TrimSpace(ticker)
+func fetchEODHDQuote(client *http.Client, security Security, config appConf, now time.Time) (Quote, error) {
+	symbol := strings.TrimSpace(security.Ticker)
 	instrument := config.EODHDInstruments[symbol]
-	if override := strings.TrimSpace(instrument.Symbol); override != "" {
-		symbol = override
+	if legacySymbol := strings.TrimSpace(instrument.Symbol); legacySymbol != "" {
+		symbol = legacySymbol
+	}
+	if providerSymbol := strings.TrimSpace(security.ProviderTicker.String); security.ProviderTicker.Valid && providerSymbol != "" {
+		symbol = providerSymbol
 	}
 	separator := strings.LastIndexByte(symbol, '.')
 	if separator <= 0 || separator == len(symbol)-1 {
-		return Quote{}, errors.New("set a SYMBOL.EXCHANGE symbol in EODHDInstruments")
+		return Quote{}, errors.New("set provider_ticker to an EODHD symbol in SYMBOL.EXCHANGE format")
 	}
 
 	divisor := 1.0
@@ -105,7 +108,7 @@ func fetchEODHDQuote(client *http.Client, ticker string, config appConf, now tim
 	case http.StatusForbidden:
 		return Quote{}, errors.New("API token has no access to this symbol (HTTP 403)")
 	case http.StatusNotFound:
-		return Quote{}, errors.New("symbol not found (HTTP 404). Check EODHDInstruments in app.json")
+		return Quote{}, fmt.Errorf("symbol %q not found (HTTP 404). Check provider_ticker", symbol)
 	default:
 		return Quote{}, fmt.Errorf("HTTP %d", response.StatusCode)
 	}
@@ -135,7 +138,7 @@ func fetchEODHDQuote(client *http.Client, ticker string, config appConf, now tim
 	}
 
 	quote := Quote{
-		Ticker: ticker,
+		Ticker: security.Ticker,
 		Date:   date,
 		Open:   latest.Open / divisor,
 		High:   latest.High / divisor,
