@@ -1,57 +1,47 @@
-# monujo
-The investment portfolio
+# Monujo
 
-Monujo currently uses PostgreSQL 19.
+Monujo is an interactive command-line app for tracking investment portfolios. It records trades and cash movements, updates market quotes, and shows portfolio value and performance.
 
-##Install
+## Requirements
 
- 1. Run **./install.sh**
+- Go 1.26.0 or later to run from source.
+- A running PostgreSQL 19 database with the Monujo schema and a user that can read and write portfolio data. [Schema dump](db/schema.dump.sql) · [Database guide](docs/DATABASE.md)
 
-##HowTo Import Quotes?
+## Run locally
 
- 1. Go to http://stooq.com/db/h/
- 2. Download daily quotes in ASCII format
- 3. Unzip downloaded file
- 4. Run **./scripts/import_quotes.sh** and pass comma separated list of tickers
+Create three JSON files in `$XDG_CONFIG_HOME/monujo`, or in `~/.config/monujo` if `XDG_CONFIG_HOME` is unset.
 
-##HowTo Update Quotes?
+In `db.json`, set your PostgreSQL connection details.
 
- 1. Please make sure tickers.conf file is populated
- 2. Go to http://stooq.com/db/
- 3. Download latest daily quotes
- 4. Run **./scripts/update_quotes [path_to_downloaded_file]**
+```json
+{
+  "Host": "127.0.0.1",
+  "Port": "5432",
+  "User": "monujo",
+  "Password": "your-password",
+  "Dbname": "monujo"
+}
+```
 
-##HowTo Update Latest Quotes Only?
+Create `sys.json` with `{}`. Set up `app.json` as described below, or use `{}` for a basic setup.
 
- 1. Please make sure tickers.conf file is populated
- 2. Go to http://stooq.com/db/
- 3. Download latest daily quotes
- 4. Run **./scripts/update_latest_quotes [path_to_downloaded_file]**
+Start the app from the repository root.
 
-## Quote provider symbols
+```sh
+go run ./cmd/monujo
+```
 
-Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/002_rename_provider_ticker.sql` to an existing database. The migration renames `ticker_bankier` to `provider_ticker` and preserves existing symbols. For a new instrument, enter the symbol at the **Ticker at quote provider** prompt.
+For a new database, add at least one row to `public.portfolios` before recording trades or cash movements.
 
-Apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/003_remove_retired_quote_sources.sql` to remove ING Turbo, StockWatch (`sw`), and Google from `quotes_source`. Any instrument still assigned to one of these sources must be reassigned before applying the migration.
+## Quote provider keys
 
-After migration 003, apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/004_remove_stooq_quote_source.sql` to remove Stooq from `quotes_source`. Reassign any instrument still using Stooq before running the migration.
+In `app.json`, set `Alphavantagekey` for Alpha Vantage or `EODHDAPIKey` for EODHD. Include the key for each API provider you use. Bankier and Generali use public quote pages and work with an empty `app.json` object (`{}`).
 
-## Daily international quotes from EODHD
+```json
+{
+  "Alphavantagekey": "your-alpha-vantage-key",
+  "EODHDAPIKey": "your-eodhd-key"
+}
+```
 
-1. If your database predates EODHD, also apply `psql -v ON_ERROR_STOP=1 -d YOUR_DATABASE -f db/migrations/001_add_eodhd.sql`.
-2. Add `"EODHDAPIKey": "YOUR_TOKEN"` to the existing `monujo/app.json` configuration, or `app.json.<env>` when using `-env`.
-3. Assign the `eodhd` quote source to each instrument. Use `provider_ticker` to set its EODHD symbol explicitly. If you have no override for an instrument, Monujo uses its portfolio ticker.
-
-   ```sql
-   UPDATE securities
-   SET quotes_source = 'eodhd', provider_ticker = NULL
-   WHERE ticker = 'AAPL.US';
-
-   UPDATE securities
-   SET quotes_source = 'eodhd', provider_ticker = trim(ticker) || '.FOREX'
-   WHERE ticker IN ('USDPLN', 'EURPLN');
-   ```
-
-   Existing `EODHDInstruments` `Symbol` entries in `app.json` still apply when `provider_ticker` is empty. For unit conversion, set `PriceDivisor` in `EODHDInstruments` by portfolio ticker. Use 100 when EODHD reports the price in pence and your portfolio records it in pounds.
-
-4. Choose **Update Quotes** and select `eodhd`. The importer saves the latest daily OHLC and volume under the existing portfolio ticker. Each instrument uses one API call per update. The free plan allows 20 calls per day.
+Set the provider for each instrument in `securities.quotes_source`, then choose **Update Quotes** in the app.

@@ -1,0 +1,11 @@
+# Agent instructions
+
+## Database
+
+Read the [Monujo database guide](docs/DATABASE.md) before working with the database.
+
+Use the `monujo` MCP server for live database reads. It connects as `monujo_ro`. Use `get_schema_info` to inspect unfamiliar tables and `query_database` for read-only SQL. Select only the columns needed and set a result limit when exploring data.
+
+Keep database access through MCP read-only. Use catalog queries to verify permissions without attempting a write. If the MCP server is unavailable, report the blocker and use the database guide and repository schema for any work that can continue offline.
+
+Update `docs/DATABASE.md` in the same change whenever you modify the database schema, including through a migration. Document the affected database objects and any changes to their behavior.
