@@ -44,6 +44,18 @@ go run ./cmd/monujo -dump data -file "monujo-data-$(date +%Y-%m-%d).sql"
 go run ./cmd/monujo -dump schema -file "monujo-schema-$(date +%Y-%m-%d).sql"
 ```
 
+After database schema changes have been applied and approved, refresh the tracked schema dump.
+
+```sh
+(
+  dump_file=$(mktemp db/schema.dump.sql.XXXXXX) || exit 1
+  trap 'rm -f "$dump_file"' EXIT
+  go run ./cmd/monujo -dump schema -file "$dump_file" &&
+    grep -Fxq -- '-- PostgreSQL database dump complete' "$dump_file" &&
+    mv "$dump_file" db/schema.dump.sql
+)
+```
+
 ## Quote provider keys
 
 In `app.json`, set `Alphavantagekey` for Alpha Vantage or `EODHDAPIKey` for EODHD. Include the key for each API provider you use. Bankier and Generali use public quote pages and work with an empty `app.json` object (`{}`).
