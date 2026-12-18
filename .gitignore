@@ -31,3 +31,4 @@ _testmain.go
 *.prof
 
 .codex/config.toml
+.DS_Store
