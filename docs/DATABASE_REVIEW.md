@@ -10,21 +10,7 @@ Sprawdzono 2193 transakcje oraz 42 otwarte pozycje.
 
 | Priorytet | Obszar | Problem |
 | --- | --- | --- |
-| Średni | `portfolios_ext` | Niespójne traktowanie kosztów i przychodów operacji finansowych |
 | Średni | Schemat | Brak części ograniczeń integralności |
-
-## 3. Operacje finansowe
-
-Definicje salda gotówki i zysku w `portfolios_ext` stosują różne zasady rozliczania operacji finansowych.
-
-- `cache_value` i `estimated_value` pomijają `operations.tax`, podczas gdy `estimated_gain_costs_inc` odlicza podatki od dywidend i odsetek obligacji.
-- `estimated_gain_costs_inc` pomija prowizje od wpłat. W danych istnieje sześć takich prowizji o łącznej wartości 137 PLN.
-- `compounding` zwiększa saldo gotówki, ale jego wartość i podatek są pomijane przy obliczaniu zysku. W bazie występuje 40 takich operacji.
-- `estimated_gain_costs_inc` może zwrócić `NULL`, gdy portfel nie posiada transakcji.
-
-Przed zmianą trzeba potwierdzić, czy `operations.value` oznacza kwotę brutto czy netto, oraz czy `compounding` reprezentuje przychód z odsetek. Następnie należy zastosować spójną konwencję dla salda i wyników finansowych.
-
-[Definicja wyników portfela](../db/schema.dump.sql#L515)
 
 ## 4. Integralność i wydajność schematu
 
@@ -41,9 +27,8 @@ Przy obecnej wielkości bazy indeksy mają niższy priorytet niż poprawność o
 
 ## Zalecana kolejność prac
 
-1. Ujednolicić rozliczanie operacji finansowych w saldzie gotówki i zysku, potwierdzając konwencję kwot brutto oraz netto.
-2. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
+1. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
 
-Model danych wykorzystuje odpowiednie typy `numeric` do przechowywania wartości finansowych i ilości instrumentów. Największe problemy dotyczą formuł agregujących wyniki finansowe. Ich poprawienie jest możliwe w ramach istniejącego modelu danych.
+Model danych wykorzystuje odpowiednie typy `numeric` do przechowywania wartości finansowych i ilości instrumentów.
 
 Analiza nie obejmowała modyfikacji danych ani schematu.
