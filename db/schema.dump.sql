@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict gdR3YGlUwqATwXr7IkElNInat0ncBSYjpfM8kEfGL9b57iPrT2x9L0d7jPDOhb8
+\restrict XhjyhYnPeYE5bnLlO5xQIQ9MmtHL0iZdMhk4uPsSG5y1U6EwA9ruI4obCMcPmcw
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -501,79 +501,27 @@ CREATE VIEW public.portfolios_ext AS
             sum(s.market_value_base_currency) AS market_value_base_currency
            FROM public.owned_stocks s
           GROUP BY s.portfolio_id
+        ), realized_disposals AS (
+         SELECT tin.portfolio_id,
+            tout.date AS closing_date,
+            ((((((d_1.disposed_shares * tout.price) * tout.exchange_rate) * COALESCE(s.leverage, (1)::numeric)) - (((d_1.disposed_shares * tin.price) * tin.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) - ((abs(d_1.disposed_shares) * tin.commision) / abs(tin.shares))) - ((abs(d_1.disposed_shares) * tout.commision) / abs(tout.shares))) AS value
+           FROM (((public.disposals d_1
+             JOIN public.transactions tin ON ((tin.transaction_id = d_1.in_transaction_id)))
+             JOIN public.transactions tout ON ((tout.transaction_id = d_1.out_transaction_id)))
+             LEFT JOIN public.securities s ON ((s.ticker = tin.ticker)))
+          WHERE d_1.disposed
         ), annual_balance AS (
-         WITH annual_disposals AS (
-                 SELECT d_1.in_transaction_id,
-                    d_1.out_transaction_id,
-                    d_1.disposed_shares,
-                    d_1.disposed
-                   FROM ((public.disposals d_1
-                     JOIN public.transactions tout ON ((d_1.out_transaction_id = tout.transaction_id)))
-                     JOIN public.annual_range ar_1 ON (((ar_1.range @> tout.date) AND (ar_1.year = (EXTRACT(year FROM CURRENT_DATE))::smallint))))
-                ), annual_transactions AS (
-                 SELECT annual_disposals.in_transaction_id AS transaction_id
-                   FROM annual_disposals
-                UNION
-                 SELECT annual_disposals.out_transaction_id AS transaction_id
-                   FROM annual_disposals
-                ), annual_costs AS (
-                 SELECT t.portfolio_id,
-                    sum(t.commision) AS commision
-                   FROM (public.transactions t
-                     JOIN annual_transactions at ON ((at.transaction_id = t.transaction_id)))
-                  GROUP BY t.portfolio_id
-                ), annual_revenue AS (
-                 SELECT tin.portfolio_id,
-                    sum((((d_1.disposed_shares * tin.price) * tin.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS outcome,
-                    sum((((d_1.disposed_shares * tout.price) * tout.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS income
-                   FROM (((annual_disposals d_1
-                     JOIN public.transactions tout ON ((tout.transaction_id = d_1.out_transaction_id)))
-                     JOIN public.transactions tin ON ((tin.transaction_id = d_1.in_transaction_id)))
-                     LEFT JOIN public.securities s ON ((s.ticker = tin.ticker)))
-                  WHERE d_1.disposed
-                  GROUP BY tin.portfolio_id
-                )
-         SELECT ar.portfolio_id,
-            (ar.outcome + ac.commision) AS outcome,
-            ar.income
-           FROM (annual_revenue ar
-             JOIN annual_costs ac ON ((ac.portfolio_id = ar.portfolio_id)))
+         SELECT d_1.portfolio_id,
+            sum(d_1.value) AS value
+           FROM (realized_disposals d_1
+             JOIN public.annual_range ar ON (((ar.range @> d_1.closing_date) AND (ar.year = (EXTRACT(year FROM CURRENT_DATE))::smallint))))
+          GROUP BY d_1.portfolio_id
         ), month_balance AS (
-         WITH month_disposals AS (
-                 SELECT d_1.in_transaction_id,
-                    d_1.out_transaction_id,
-                    d_1.disposed_shares,
-                    d_1.disposed
-                   FROM (public.disposals d_1
-                     JOIN public.transactions tout ON (((d_1.out_transaction_id = tout.transaction_id) AND (EXTRACT(year FROM tout.date) = EXTRACT(year FROM CURRENT_DATE)) AND (EXTRACT(month FROM tout.date) = EXTRACT(month FROM CURRENT_DATE)))))
-                ), month_transactions AS (
-                 SELECT month_disposals.in_transaction_id AS transaction_id
-                   FROM month_disposals
-                UNION
-                 SELECT month_disposals.out_transaction_id AS transaction_id
-                   FROM month_disposals
-                ), month_costs AS (
-                 SELECT t.portfolio_id,
-                    sum(t.commision) AS commision
-                   FROM (public.transactions t
-                     JOIN month_transactions mt ON ((mt.transaction_id = t.transaction_id)))
-                  GROUP BY t.portfolio_id
-                ), month_revenue AS (
-                 SELECT tin.portfolio_id,
-                    sum((((d_1.disposed_shares * tin.price) * tin.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS outcome,
-                    sum((((d_1.disposed_shares * tout.price) * tout.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS income
-                   FROM (((month_disposals d_1
-                     JOIN public.transactions tout ON ((tout.transaction_id = d_1.out_transaction_id)))
-                     JOIN public.transactions tin ON ((tin.transaction_id = d_1.in_transaction_id)))
-                     LEFT JOIN public.securities s ON ((s.ticker = tin.ticker)))
-                  WHERE d_1.disposed
-                  GROUP BY tin.portfolio_id
-                )
-         SELECT mr.portfolio_id,
-            (mr.outcome + mc.commision) AS outcome,
-            mr.income
-           FROM (month_revenue mr
-             JOIN month_costs mc ON ((mc.portfolio_id = mr.portfolio_id)))
+         SELECT d_1.portfolio_id,
+            sum(d_1.value) AS value
+           FROM realized_disposals d_1
+          WHERE ((EXTRACT(year FROM d_1.closing_date) = EXTRACT(year FROM CURRENT_DATE)) AND (EXTRACT(month FROM d_1.closing_date) = EXTRACT(month FROM CURRENT_DATE)))
+          GROUP BY d_1.portfolio_id
         )
  SELECT p.portfolio_id,
     p.name,
@@ -585,8 +533,8 @@ CREATE VIEW public.portfolios_ext AS
     round((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)), 2) AS estimated_gain,
     round(((((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)) - e.commision) - COALESCE(d.commision, (0)::numeric)) - COALESCE(bi.commision, (0)::numeric)), 2) AS estimated_gain_costs_inc,
     (cb.value + COALESCE(oss.market_value_base_currency, (0)::numeric)) AS estimated_value,
-    COALESCE(round((ab.income - ab.outcome), 2), (0)::numeric) AS annual_balance,
-    COALESCE(round((mb.income - mb.outcome), 2), (0)::numeric) AS month_balance
+    COALESCE(round(ab.value, 2), (0)::numeric) AS annual_balance,
+    COALESCE(round(mb.value, 2), (0)::numeric) AS month_balance
    FROM (((((((((public.portfolios p
      LEFT JOIN cache c ON ((c.portfolio_id = p.portfolio_id)))
      LEFT JOIN dividend d ON ((d.portfolio_id = p.portfolio_id)))
@@ -939,5 +887,5 @@ ALTER TABLE ONLY public.transactions
 -- PostgreSQL database dump complete
 --
 
-\unrestrict gdR3YGlUwqATwXr7IkElNInat0ncBSYjpfM8kEfGL9b57iPrT2x9L0d7jPDOhb8
+\unrestrict XhjyhYnPeYE5bnLlO5xQIQ9MmtHL0iZdMhk4uPsSG5y1U6EwA9ruI4obCMcPmcw
 
