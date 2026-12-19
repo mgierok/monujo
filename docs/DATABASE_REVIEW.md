@@ -10,7 +10,6 @@ Sprawdzono 2193 transakcje oraz 42 otwarte pozycje.
 
 | Priorytet | Obszar | Problem |
 | --- | --- | --- |
-| Wysoki | `portfolios_ext` | Pomijanie gotówki w wycenie portfela, również w aktualnych danych |
 | Wysoki | `portfolios_ext` | Nieproporcjonalne przypisywanie kosztów do okresów |
 | Wysoki | `annual_range` | Brak definicji okresu na rok 2027 |
 | Wysoki | `owned_stocks` | Możliwość wielokrotnego naliczenia korekty ceny |
@@ -18,21 +17,7 @@ Sprawdzono 2193 transakcje oraz 42 otwarte pozycje.
 | Średni | `latest_quotes`, `owned_stocks` | Brak kontroli aktualności i kompletności wyceny |
 | Średni | Schemat | Brak części ograniczeń integralności |
 
-## 1. Błędna wycena portfela
-
-W `portfolios_ext.estimated_value` funkcja `COALESCE` obejmuje całe wyrażenie obliczające saldo gotówki. Brak danych z jednej tabeli powoduje wyzerowanie całego składnika wyceny. Samo pole `cache_value` może z kolei zwracać `NULL` w przypadku braku operacji finansowych.
-
-| Portfel | Obserwacja |
-| --- | --- |
-| 15 | Saldo gotówki wynosi 8363 PLN, a `estimated_value` wynosi 0 PLN. Portfel nie ma transakcji. |
-| 3 | Portfel ma transakcje i otwarte pozycje, ale nie ma operacji finansowych. Wycena pomija bilans przepływów wynikających z transakcji. |
-| 7 i 8 | Portfele mają transakcje i nie mają operacji finansowych. `cache_value` zwraca `NULL`, a `estimated_value` wynosi zero. |
-
-Należy ujednolicić definicję salda gotówki i wartości portfela oraz obsługiwać brak poszczególnych składników. W przypadku niekompletnej historii operacji finansowych rzeczywiste saldo rachunku wymaga potwierdzenia z dokumentami źródłowymi.
-
-[Obliczenia salda i wyceny](../db/schema.dump.sql#L521)
-
-## 2. Prowizje i podatki w wynikach okresowych
+## 1. Prowizje i podatki w wynikach okresowych
 
 Obliczenia `annual_balance` i `month_balance` przypisują pełną prowizję i podatek transakcji do okresu, nawet jeśli w danym okresie zamknięto tylko część partii. Koszt jednej transakcji może być zatem uwzględniony w kilku okresach. Ponadto lista transakcji, których koszty są sumowane, uwzględnia lustrzane rekordy `disposals` z `disposed = false`, przez co może obejmować transakcje zamykające pozycje w innym okresie.
 
@@ -42,13 +27,13 @@ W aktualnych danych dla portfela 1 obliczony wynik roczny zmienia się z 4169,70
 
 [Obliczanie wyników okresowych](../db/schema.dump.sql#L443)
 
-## 3. Okresy raportowe
+## 2. Okresy raportowe
 
 Tabela `annual_range` zawiera wpisy dla lat 2017–2026. Okres na 2026 rok ma postać `[2025-12-28,2026-12-28)`. Oznacza to, że transakcje od 28 grudnia nie mieszczą się już w aktualnie wybieranym zakresie. Od 1 stycznia 2027 `annual_balance` będzie zwracać zero, dopóki nie zostanie dodany wpis na 2027 rok.
 
 Należy ustalić regułę tworzenia zakresów i zapewnić dostępność okresów na kolejne lata. Dotychczasowe zakresy odbiegają od lat kalendarzowych, więc wymagają zachowania przyjętej konwencji raportowania.
 
-## 4. Korekty ceny w `owned_stocks`
+## 3. Korekty ceny w `owned_stocks`
 
 Korekty ceny są sumowane przed połączeniem z widokiem `disposals`, jednak następnie widok ponownie sumuje tę samą wartość po połączeniu. Korekta wynosząca 2 PLN na akcję, powielona przez trzy rekordy rozliczeń danej transakcji, zostanie uwzględniona jako 6 PLN na akcję.
 
@@ -62,7 +47,7 @@ Rozwiązanie powinno niezależnie agregować rozliczenia ilościowe i korekty do
 
 [Definicja skorygowanej ceny](../db/schema.dump.sql#L725)
 
-## 5. Notowania i kursy walut
+## 4. Notowania i kursy walut
 
 Spośród 42 otwartych pozycji cztery mają brakujące lub stare notowania.
 
@@ -87,7 +72,7 @@ Zalecane jest zastępowanie notowań w sposób atomowy z kontrolą daty, udostę
 
 [Triggery notowań](../db/schema.dump.sql#L133) · [Odświeżanie notowań](../repository.go#L296)
 
-## 6. Operacje finansowe
+## 5. Operacje finansowe
 
 Definicje salda gotówki i zysku w `portfolios_ext` stosują różne zasady rozliczania operacji finansowych.
 
@@ -100,7 +85,7 @@ Przed zmianą trzeba potwierdzić, czy `operations.value` oznacza kwotę brutto 
 
 [Definicja wyników portfela](../db/schema.dump.sql#L392)
 
-## 7. Integralność i wydajność schematu
+## 6. Integralność i wydajność schematu
 
 | Obszar | Problem i możliwa konsekwencja |
 | --- | --- |
@@ -115,7 +100,7 @@ Przy obecnej wielkości bazy indeksy mają niższy priorytet niż poprawność o
 
 ## Zalecana kolejność prac
 
-1. Ujednolicić saldo gotówki, wartość portfela i zysk, potwierdzając konwencję kwot brutto oraz netto.
+1. Ujednolicić rozliczanie operacji finansowych w saldzie gotówki i zysku, potwierdzając konwencję kwot brutto oraz netto.
 2. Poprawić przypisanie kosztów do okresów i uzupełnić obsługę `annual_range`.
 3. Poprawić naliczanie korekt i przeliczanie walut oraz obsługę brakujących i nieaktualnych notowań.
 4. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
