@@ -67,4 +67,4 @@ In `app.json`, set `Alphavantagekey` for Alpha Vantage or `EODHDAPIKey` for EODH
 }
 ```
 
-Set the provider for each instrument in `securities.quotes_source`, then choose **Update Quotes** in the app.
+Set the provider in `securities.quotes_source` for instruments with automatic quote imports, then choose **Update Quotes** in the app. Leave the source `NULL` for instruments without an importer.

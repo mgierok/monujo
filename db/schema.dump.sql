@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict lICrDpDEyE0vzhHDHvczEqwNBcEaRvnUUohfidw2hu3UoQfaNgbSZnhuNwGv0w2
+\restrict sDdJ7XeM3UmoAHq5CUzrJQzVZdIcf2YePoXirMY9IMjSEgbuTE9ukYtoC6vpdxO
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -397,8 +397,9 @@ CREATE TABLE public.securities (
     full_name character varying(128) NOT NULL,
     market character varying(8) NOT NULL,
     leverage numeric DEFAULT 1 NOT NULL,
-    quotes_source public.quotes_source NOT NULL,
-    provider_ticker text
+    quotes_source public.quotes_source,
+    provider_ticker text,
+    CONSTRAINT securities_ticker_check CHECK ((TRIM(BOTH FROM ticker) <> ''::text))
 );
 
 
@@ -771,6 +772,14 @@ CREATE TRIGGER transactions_sync_funding AFTER INSERT OR UPDATE ON public.transa
 
 
 --
+-- Name: latest_quotes latest_quotes_ticker_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.latest_quotes
+    ADD CONSTRAINT latest_quotes_ticker_fkey FOREIGN KEY (ticker) REFERENCES public.securities(ticker) ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+
+--
 -- Name: operations operations_portfolio_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -795,6 +804,14 @@ ALTER TABLE ONLY public.price_adjustments
 
 
 --
+-- Name: quotes quotes_ticker_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.quotes
+    ADD CONSTRAINT quotes_ticker_fkey FOREIGN KEY (ticker) REFERENCES public.securities(ticker) ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+
+--
 -- Name: transactions transactions_portfolio_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
@@ -803,8 +820,16 @@ ALTER TABLE ONLY public.transactions
 
 
 --
+-- Name: transactions transactions_ticker_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transactions
+    ADD CONSTRAINT transactions_ticker_fkey FOREIGN KEY (ticker) REFERENCES public.securities(ticker) ON UPDATE RESTRICT ON DELETE RESTRICT;
+
+
+--
 -- PostgreSQL database dump complete
 --
 
-\unrestrict lICrDpDEyE0vzhHDHvczEqwNBcEaRvnUUohfidw2hu3UoQfaNgbSZnhuNwGv0w2
+\unrestrict sDdJ7XeM3UmoAHq5CUzrJQzVZdIcf2YePoXirMY9IMjSEgbuTE9ukYtoC6vpdxO
 

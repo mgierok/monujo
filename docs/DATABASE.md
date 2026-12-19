@@ -23,7 +23,7 @@ A guide for AI agents working with Monujo investment portfolios. The database us
 | `transactions` | `transaction_id` | `portfolio_id`, `date`, `ticker`, `price`, `currency`, `shares`, `commision`, `exchange_rate`, and optional `price_alt`. |
 | `operations` | `operation_id` | `portfolio_id`, `date`, `type`, optional `value` and `description`, `commision` (defaults to `0`), and optional unique `transaction_id` linking an automatic cash movement to its trade. The portfolio view treats `value` as an amount already in the portfolio's base currency. |
 | `price_adjustments` | `price_adjustment_id` | `transaction_id`, `date`, `adjustment` (a per-unit price adjustment), and `exchange_rate` (conversion multiplier into the portfolio currency, defaults to `1` and allows `NULL`). A transaction can have multiple adjustments. |
-| `securities` | `ticker` | `short_name`, `full_name`, `market`, `leverage` (defaults to `1`), `quotes_source`, and optional `provider_ticker` (the provider's symbol). |
+| `securities` | `ticker` | `short_name`, `full_name`, `market`, `leverage` (defaults to `1`), optional `quotes_source`, and optional `provider_ticker` (the provider's symbol). |
 | `quotes` | `(ticker, date)` | Daily quote history. `open`, `high`, `low`, `close`, `volume`, and `openint` can be `NULL`. |
 | `latest_quotes` | `ticker` | Same columns as `quotes`, with one row per ticker. |
 | `annual_range` | `year` | `range` has type `daterange` and defines the reporting period for `portfolios_ext.annual_balance`. |
@@ -36,8 +36,11 @@ Portfolio, transaction, operation, and adjustment IDs default to values from seq
 | `operations.portfolio_id` → `portfolios.portfolio_id` | `NO ACTION` | `NO ACTION` |
 | `operations.transaction_id` → `transactions.transaction_id` | `CASCADE` | `CASCADE` |
 | `price_adjustments.transaction_id` → `transactions.transaction_id` | `CASCADE` | `CASCADE` |
+| `transactions.ticker` → `securities.ticker` | `RESTRICT` | `RESTRICT` |
+| `quotes.ticker` → `securities.ticker` | `RESTRICT` | `RESTRICT` |
+| `latest_quotes.ticker` → `securities.ticker` | `RESTRICT` | `RESTRICT` |
 
-`ticker` is a shared `character(12)` identifier in `securities`, `transactions`, and both quote tables. These joins have no foreign key constraints. A ticker can appear in transactions or quotes without a matching row in `securities`, so valuation queries use `LEFT JOIN` and fall back to a leverage of `1`. Use `trim(ticker)` for display.
+`ticker` is a shared `character(12)` identifier in `securities`, `transactions`, and both quote tables. Every transaction and quote references a registered instrument, and ticker identifiers must be nonempty after trimming spaces. Register instruments before importing transactions or quotes, and retain their metadata while any associated history exists. When details are unavailable, use the trimmed ticker for the names, `UNKNOWN` for the market, leverage `1`, and `NULL` for `quotes_source` and `provider_ticker`. The application registers a new ticker before storing its first transaction and offers these defaults. Use `trim(ticker)` for display.
 
 | Enum type | Values | Where to look it up |
 | --- | --- | --- |
@@ -56,14 +59,15 @@ Portfolio, transaction, operation, and adjustment IDs default to values from seq
 ## Portfolio funding
 
 - `portfolios.automatic_funding` is `false` for manually funded portfolios and `true` for automatically funded portfolios. The application displays the funding mode in portfolio selection and portfolio results. Users can record independent financial operations in either mode.
-- The `transactions_sync_funding` trigger calls `sync_transaction_funding()` after a transaction is inserted or updated. For a new trade in an automatically funded portfolio, it creates one linked financial operation on the transaction date. Its signed amount in the portfolio currency is `shares × price × exchange_rate × leverage + commision`, using leverage `1` when the instrument has no metadata. A positive amount is a deposit funding the trade, and a negative amount is a withdrawal of the net proceeds. A sale whose costs exceed its proceeds requires a deposit for the shortfall.
+- The `transactions_sync_funding` trigger calls `sync_transaction_funding()` after a transaction is inserted or updated. For a new trade in an automatically funded portfolio, it creates one linked financial operation on the transaction date. Its signed amount in the portfolio currency is `shares × price × exchange_rate × leverage + commision`, using the registered instrument's leverage. A positive amount is a deposit funding the trade, and a negative amount is a withdrawal of the net proceeds. A sale whose costs exceed its proceeds requires a deposit for the shortfall.
 - The linked operation's `value` is the absolute amount, with full numeric precision, and its own `commision` is zero because the transaction's commission is already included. The unique `operations.transaction_id` allows one funding operation per transaction. The cash balance uses the stored operation amounts. A historical linked movement can differ from the funding formula until the corresponding transaction is updated.
 - Updates to a linked transaction synchronize its funding operation, and deleting the transaction cascades to the linked operation. The application displays the associated transaction ID and permits removal of linked operations through their transaction. Independent manual operations have a null `transaction_id`.
 - Changing the funding flag controls new trades. Existing linked operations follow their transactions, while existing manual trade history retains its recorded cash movements. When moving a trade to another portfolio, the destination's funding mode determines whether to create, move, or remove its linked operation.
-- For a data-only restore into an existing schema, disable `transactions_sync_funding` while restoring transactions and their stored funding operations, then re-enable it so the restored operation IDs and links are preserved.
+- For a data-only restore into an existing schema, restore securities before their transactions and quotes. Disable `transactions_sync_funding` while restoring transactions and their stored funding operations, then re-enable it so the restored operation IDs and links are preserved.
 
 ## Quotes, exchange rates, and open positions
 
+- A null `securities.quotes_source` means the instrument has no configured automatic quote importer. `Sources` and `UpdateQuotes` in [`repository.go`](../repository.go) exclude null sources from quote refreshes. Instruments with no source can retain historical quotes and accept manual quote upserts.
 - The quote tables are populated independently and use their primary keys for atomic upserts. Write historical quotes with `INSERT ... ON CONFLICT (ticker, date) DO UPDATE` and latest quotes with `INSERT ... ON CONFLICT (ticker) DO UPDATE ... WHERE EXCLUDED.date >= latest_quotes.date`. The latter accepts corrections for the same date and skips older quotes, including during concurrent refreshes. Both upserts replace all quote data when a record is accepted. Plain inserts and direct CSV copies into either table require unique keys.
 - The application writes current quotes through `StoreLatestQuote` in [`repository.go`](../repository.go). It returns an empty ticker without an error when the incoming quote is older than the stored quote, and the refresh reports that it was skipped.
 - The `owned_stocks` view calculates the remaining quantity per lot, keeps nonzero lots, and groups them by `(portfolio_id, ticker, currency)`. Use it to read current positions.

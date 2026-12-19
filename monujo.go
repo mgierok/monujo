@@ -353,12 +353,12 @@ func (m *monujo) putTransaction() {
 	m.screen.NewLine()
 
 	if m.yesOrNo("Do you want to store this transaction?") {
+		m.securityDetails(t.Ticker)
+
 		transactionId, err := m.repository.StoreTransaction(t)
 		log.PanicIfError(err)
 
 		m.screen.PrintText("Transaction has been recorded with an ID: %d\n", transactionId)
-
-		m.securityDetails(t.Ticker)
 	} else {
 		m.screen.PrintText("Transaction has not been recorded\n")
 	}
@@ -562,20 +562,26 @@ func (m *monujo) securityDetails(ticker string) {
 		return
 	}
 
-	if !m.yesOrNo(fmt.Sprintf("Would you like to add %s security detials to the database?", strings.TrimSpace(ticker))) {
-		return
-	}
-
+	name := strings.TrimSpace(ticker)
 	s := Security{
-		Ticker: ticker,
+		Ticker:    ticker,
+		ShortName: name,
+		FullName:  name,
+		Market:    "UNKNOWN",
+		Leverage:  1,
 	}
-	s.ShortName = m.input.String("Short name")
-	s.FullName = m.input.String("Full name")
-	s.Market = m.input.String("Market")
-	s.Leverage = m.input.Float("Leverage", 1)
-	s.QuotesSource = m.input.String("Quotes source")
-	symbol := strings.TrimSpace(m.input.String("Ticker at quote provider", ""))
-	s.ProviderTicker = sql.NullString{String: symbol, Valid: symbol != ""}
+	if m.yesOrNo(fmt.Sprintf("Would you like to enter security details for %s? (No registers the ticker with default details and no quote source)", name)) {
+		s.ShortName = m.input.String("Short name", s.ShortName)
+		s.FullName = m.input.String("Full name", s.FullName)
+		s.Market = m.input.String("Market", s.Market)
+		s.Leverage = m.input.Float("Leverage", s.Leverage)
+		source := strings.TrimSpace(m.input.String("Quotes source (blank for none)", ""))
+		s.QuotesSource = sql.NullString{String: source, Valid: source != ""}
+		if s.QuotesSource.Valid {
+			symbol := strings.TrimSpace(m.input.String("Ticker at quote provider", ""))
+			s.ProviderTicker = sql.NullString{String: symbol, Valid: symbol != ""}
+		}
+	}
 
 	t, err := m.repository.StoreSecurity(s)
 	log.PanicIfError(err)

@@ -218,7 +218,7 @@ type Security struct {
 	FullName       string         `db:"full_name"`
 	Market         string         `db:"market"`
 	Leverage       float64        `db:"leverage"`
-	QuotesSource   string         `db:"quotes_source"`
+	QuotesSource   sql.NullString `db:"quotes_source"`
 	ProviderTicker sql.NullString `db:"provider_ticker"`
 }
 
@@ -325,6 +325,7 @@ func (r *Repository) Sources() (Sources, error) {
 		`SELECT
 			DISTINCT quotes_source AS name
 			FROM securities
+			WHERE quotes_source IS NOT NULL
 			ORDER BY quotes_source
 			`)
 	return s, err
@@ -353,8 +354,8 @@ func (r *Repository) UpdateQuotes(sources Sources) (chan Quote, error) {
 
 	for _, t := range tickers {
 		for _, s := range securities {
-			if s.Ticker == t {
-				importMap[s.QuotesSource] = append(importMap[s.QuotesSource], s)
+			if s.Ticker == t && s.QuotesSource.Valid {
+				importMap[s.QuotesSource.String] = append(importMap[s.QuotesSource.String], s)
 			}
 		}
 	}
