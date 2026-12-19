@@ -10,6 +10,8 @@ Keep database access through MCP read-only. Use catalog queries to verify permis
 
 Database schema and data changes are applied manually by the operator. Prepare the required migrations or SQL statements and provide instructions for the operator to execute them. Do not execute database changes yourself.
 
+Migrations stored in the repository may only change the database schema. Prepare SQL statements that insert, update, delete, or otherwise modify stored data outside the repository and provide them directly to the operator. Do not store or commit data change scripts in the repository.
+
 Do not create or attempt to create test databases. Validate database changes through SQL inspection and read-only queries against the existing database.
 
 Whenever you modify the database schema (including through a migration), change its behavior, or change how the application interacts with the database, update `docs/DATABASE.md` in the same change using the [monujo-database-docs skill](.agents/skills/monujo-database-docs/SKILL.md).

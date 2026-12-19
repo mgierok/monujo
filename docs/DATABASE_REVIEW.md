@@ -10,19 +10,12 @@ Sprawdzono 2193 transakcje oraz 42 otwarte pozycje.
 
 | Priorytet | Obszar | Problem |
 | --- | --- | --- |
-| Wysoki | `annual_range` | Brak definicji okresu na rok 2027 |
 | Wysoki | `owned_stocks` | Możliwość wielokrotnego naliczenia korekty ceny |
 | Średni | `portfolios_ext` | Niespójne traktowanie kosztów i przychodów operacji finansowych |
 | Średni | `latest_quotes`, `owned_stocks` | Brak kontroli aktualności i kompletności wyceny |
 | Średni | Schemat | Brak części ograniczeń integralności |
 
-## 1. Okresy raportowe
-
-Tabela `annual_range` zawiera wpisy dla lat 2017–2026. Okres na 2026 rok ma postać `[2025-12-28,2026-12-28)`. Oznacza to, że transakcje od 28 grudnia nie mieszczą się już w aktualnie wybieranym zakresie. Od 1 stycznia 2027 `annual_balance` będzie zwracać zero, dopóki nie zostanie dodany wpis na 2027 rok.
-
-Należy ustalić regułę tworzenia zakresów i zapewnić dostępność okresów na kolejne lata. Dotychczasowe zakresy odbiegają od lat kalendarzowych, więc wymagają zachowania przyjętej konwencji raportowania.
-
-## 2. Korekty ceny w `owned_stocks`
+## 1. Korekty ceny w `owned_stocks`
 
 Korekty ceny są sumowane przed połączeniem z widokiem `disposals`, jednak następnie widok ponownie sumuje tę samą wartość po połączeniu. Korekta wynosząca 2 PLN na akcję, powielona przez trzy rekordy rozliczeń danej transakcji, zostanie uwzględniona jako 6 PLN na akcję.
 
@@ -36,7 +29,7 @@ Rozwiązanie powinno niezależnie agregować rozliczenia ilościowe i korekty do
 
 [Definicja skorygowanej ceny](../db/schema.dump.sql#L725)
 
-## 3. Notowania i kursy walut
+## 2. Notowania i kursy walut
 
 Spośród 42 otwartych pozycji cztery mają brakujące lub stare notowania.
 
@@ -61,7 +54,7 @@ Zalecane jest zastępowanie notowań w sposób atomowy z kontrolą daty, udostę
 
 [Triggery notowań](../db/schema.dump.sql#L133) · [Odświeżanie notowań](../repository.go#L296)
 
-## 4. Operacje finansowe
+## 3. Operacje finansowe
 
 Definicje salda gotówki i zysku w `portfolios_ext` stosują różne zasady rozliczania operacji finansowych.
 
@@ -74,7 +67,7 @@ Przed zmianą trzeba potwierdzić, czy `operations.value` oznacza kwotę brutto 
 
 [Definicja wyników portfela](../db/schema.dump.sql#L392)
 
-## 5. Integralność i wydajność schematu
+## 4. Integralność i wydajność schematu
 
 | Obszar | Problem i możliwa konsekwencja |
 | --- | --- |
@@ -90,9 +83,8 @@ Przy obecnej wielkości bazy indeksy mają niższy priorytet niż poprawność o
 ## Zalecana kolejność prac
 
 1. Ujednolicić rozliczanie operacji finansowych w saldzie gotówki i zysku, potwierdzając konwencję kwot brutto oraz netto.
-2. Uzupełnić obsługę `annual_range`.
-3. Poprawić naliczanie korekt i przeliczanie walut oraz obsługę brakujących i nieaktualnych notowań.
-4. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
+2. Poprawić naliczanie korekt i przeliczanie walut oraz obsługę brakujących i nieaktualnych notowań.
+3. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
 
 Model danych wykorzystuje odpowiednie typy `numeric` do przechowywania wartości finansowych i ilości instrumentów. Największe problemy dotyczą formuł agregujących wyniki finansowe. Ich poprawienie jest możliwe w ramach istniejącego modelu danych.
 
