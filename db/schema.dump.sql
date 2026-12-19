@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict XhjyhYnPeYE5bnLlO5xQIQ9MmtHL0iZdMhk4uPsSG5y1U6EwA9ruI4obCMcPmcw
+\restrict 4TUz9l0m4ZTFIf2vjL9MxMgvQ7H6GE8BdE1fHco4c6aqpmf9npdhmzZbkXkE12e
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -391,39 +391,6 @@ ALTER SEQUENCE public.operations_operation_id_seq OWNED BY public.operations.ope
 
 
 --
--- Name: owned_stocks; Type: VIEW; Schema: public; Owner: -
---
-
-CREATE VIEW public.owned_stocks AS
-SELECT
-    NULL::integer AS portfolio_id,
-    NULL::character varying(128) AS portfolio_name,
-    NULL::character(12) AS ticker,
-    NULL::character varying(128) AS short_name,
-    NULL::character varying(8) AS market,
-    NULL::numeric AS shares,
-    NULL::numeric AS last_price,
-    NULL::public.currency AS currency,
-    NULL::numeric AS exchange_rate,
-    NULL::numeric AS last_price_base_currency,
-    NULL::numeric AS average_price,
-    NULL::numeric AS average_price_base_currency,
-    NULL::numeric AS leverage,
-    NULL::numeric AS gain,
-    NULL::numeric AS percentage_gain,
-    NULL::numeric AS gain_base_currency,
-    NULL::numeric AS percentage_gain_base_currency,
-    NULL::numeric AS market_value,
-    NULL::numeric AS market_value_base_currency,
-    NULL::numeric AS investment_base_currency,
-    NULL::numeric AS average_price_adjusted,
-    NULL::numeric AS gain_adjusted,
-    NULL::numeric AS percentage_gain_adjusted,
-    NULL::numeric AS gain_adjusted_base_currency,
-    NULL::numeric AS percentage_gain_adjusted_base_currency;
-
-
---
 -- Name: portfolios; Type: TABLE; Schema: public; Owner: -
 --
 
@@ -432,6 +399,19 @@ CREATE TABLE public.portfolios (
     name character varying(128) NOT NULL,
     currency public.currency NOT NULL,
     automatic_funding boolean DEFAULT false NOT NULL
+);
+
+
+--
+-- Name: price_adjustments; Type: TABLE; Schema: public; Owner: -
+--
+
+CREATE TABLE public.price_adjustments (
+    price_adjustment_id integer NOT NULL,
+    transaction_id integer NOT NULL,
+    date date NOT NULL,
+    adjustment numeric NOT NULL,
+    exchange_rate numeric DEFAULT 1
 );
 
 
@@ -448,6 +428,112 @@ CREATE TABLE public.securities (
     quotes_source public.quotes_source NOT NULL,
     provider_ticker text
 );
+
+
+--
+-- Name: owned_stocks; Type: VIEW; Schema: public; Owner: -
+--
+
+CREATE VIEW public.owned_stocks AS
+ WITH disposal_totals AS (
+         SELECT d.in_transaction_id,
+            sum(d.disposed_shares) AS shares
+           FROM public.disposals d
+          GROUP BY d.in_transaction_id
+        ), adjustment_totals AS (
+         SELECT pa.transaction_id,
+            sum(pa.adjustment) AS adjustment,
+            sum((pa.adjustment * COALESCE(pa.exchange_rate, t.exchange_rate))) AS adjustment_base_currency
+           FROM (public.price_adjustments pa
+             JOIN public.transactions t ON ((t.transaction_id = pa.transaction_id)))
+          WHERE (pa.date <= CURRENT_DATE)
+          GROUP BY pa.transaction_id
+        ), remaining_shares AS (
+         SELECT t.transaction_id,
+            (t.shares - COALESCE(d.shares, (0)::numeric)) AS shares,
+            (t.price - COALESCE(pa.adjustment, (0)::numeric)) AS price_adjusted,
+            ((t.price * t.exchange_rate) - COALESCE(pa.adjustment_base_currency, (0)::numeric)) AS price_adjusted_base_currency
+           FROM ((public.transactions t
+             LEFT JOIN disposal_totals d ON ((d.in_transaction_id = t.transaction_id)))
+             LEFT JOIN adjustment_totals pa ON ((pa.transaction_id = t.transaction_id)))
+          WHERE ((t.shares - COALESCE(d.shares, (0)::numeric)) <> (0)::numeric)
+        ), owned_shares AS (
+         SELECT t.portfolio_id,
+            t.ticker,
+            t.currency,
+            sum(rs.shares) AS shares,
+            sum(((rs.shares * t.price) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure,
+            sum((((rs.shares * t.price) * t.exchange_rate) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure_base_currency,
+            (sum((rs.shares * t.price)) / sum(rs.shares)) AS average_price,
+            (sum(((rs.shares * t.price) * t.exchange_rate)) / sum(rs.shares)) AS average_price_base_currency,
+            public.first(t.price, 1 ORDER BY t.date DESC, t.transaction_id DESC) AS last_purchase_price,
+            (sum((rs.shares * rs.price_adjusted)) / sum(rs.shares)) AS average_price_adjusted,
+            sum(((rs.shares * rs.price_adjusted) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure_adjusted,
+            (sum((rs.shares * rs.price_adjusted_base_currency)) / sum(rs.shares)) AS average_price_adjusted_base_currency,
+            sum(((rs.shares * rs.price_adjusted_base_currency) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure_adjusted_base_currency
+           FROM ((public.transactions t
+             JOIN remaining_shares rs ON ((rs.transaction_id = t.transaction_id)))
+             LEFT JOIN public.securities s_1 ON ((s_1.ticker = t.ticker)))
+          GROUP BY t.portfolio_id, t.ticker, t.currency
+        )
+ SELECT p.portfolio_id,
+    p.name AS portfolio_name,
+    os.ticker,
+    s.short_name,
+    s.market,
+    os.shares,
+    q.close AS last_price,
+    os.currency,
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END AS exchange_rate,
+    (q.close *
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END) AS last_price_base_currency,
+    round(os.average_price, 2) AS average_price,
+    round(os.average_price_base_currency, 2) AS average_price_base_currency,
+    COALESCE(s.leverage, (1)::numeric) AS leverage,
+    round((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure), 2) AS gain,
+    round((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure) / abs(os.expenditure)) * (100)::numeric), 2) AS percentage_gain,
+    round(((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END) - os.expenditure_base_currency), 2) AS gain_base_currency,
+    round(((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END) - os.expenditure_base_currency) / abs(os.expenditure_base_currency)) * (100)::numeric), 2) AS percentage_gain_base_currency,
+    round(((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)), 2) AS market_value,
+    round((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END), 2) AS market_value_base_currency,
+    round(os.expenditure_base_currency, 2) AS investment_base_currency,
+    round(os.average_price_adjusted, 2) AS average_price_adjusted,
+    round((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure_adjusted), 2) AS gain_adjusted,
+    round((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure_adjusted) / NULLIF(abs(os.expenditure_adjusted), (0)::numeric)) * (100)::numeric), 2) AS percentage_gain_adjusted,
+    round(((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END) - os.expenditure_adjusted_base_currency), 2) AS gain_adjusted_base_currency,
+    round(((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
+        CASE
+            WHEN (os.currency = p.currency) THEN (1)::numeric
+            ELSE e.close
+        END) - os.expenditure_adjusted_base_currency) / NULLIF(abs(os.expenditure_adjusted_base_currency), (0)::numeric)) * (100)::numeric), 2) AS percentage_gain_adjusted_base_currency
+   FROM ((((owned_shares os
+     JOIN public.portfolios p ON ((p.portfolio_id = os.portfolio_id)))
+     LEFT JOIN public.securities s ON ((s.ticker = os.ticker)))
+     LEFT JOIN public.latest_quotes q ON ((q.ticker = os.ticker)))
+     LEFT JOIN public.latest_quotes e ON ((((e.ticker)::text = ((os.currency)::text || (p.currency)::text)) AND (os.currency <> p.currency))))
+  ORDER BY p.portfolio_id;
 
 
 --
@@ -564,19 +650,6 @@ CREATE SEQUENCE public.portfolios_portfolio_id_seq
 --
 
 ALTER SEQUENCE public.portfolios_portfolio_id_seq OWNED BY public.portfolios.portfolio_id;
-
-
---
--- Name: price_adjustments; Type: TABLE; Schema: public; Owner: -
---
-
-CREATE TABLE public.price_adjustments (
-    price_adjustment_id integer NOT NULL,
-    transaction_id integer NOT NULL,
-    date date NOT NULL,
-    adjustment numeric NOT NULL,
-    exchange_rate numeric DEFAULT 1
-);
 
 
 --
@@ -734,103 +807,6 @@ ALTER TABLE ONLY public.transactions
 
 
 --
--- Name: owned_stocks _RETURN; Type: RULE; Schema: public; Owner: -
---
-
-CREATE OR REPLACE VIEW public.owned_stocks AS
- WITH remaining_shares AS (
-         SELECT t.transaction_id,
-            (t.shares - sum(COALESCE(d.disposed_shares, (0)::numeric))) AS shares,
-            (t.price - sum(COALESCE(pa.adjustment, (0)::numeric))) AS price_adjusted,
-            ((t.price * t.exchange_rate) - sum(COALESCE((pa.adjustment * t.exchange_rate), (0)::numeric))) AS price_adjusted_base_currency
-           FROM ((public.transactions t
-             LEFT JOIN public.disposals d ON ((t.transaction_id = d.in_transaction_id)))
-             LEFT JOIN ( SELECT price_adjustments.transaction_id,
-                    sum(price_adjustments.adjustment) AS adjustment
-                   FROM public.price_adjustments
-                  GROUP BY price_adjustments.transaction_id) pa ON ((pa.transaction_id = t.transaction_id)))
-          GROUP BY t.transaction_id, t.shares
-         HAVING ((t.shares - sum(COALESCE(d.disposed_shares, (0)::numeric))) <> (0)::numeric)
-        ), owned_shares AS (
-         SELECT t.portfolio_id,
-            t.ticker,
-            t.currency,
-            sum(rs.shares) AS shares,
-            sum(((rs.shares * t.price) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure,
-            sum((((rs.shares * t.price) * t.exchange_rate) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure_base_currency,
-            (sum((rs.shares * t.price)) / sum(rs.shares)) AS average_price,
-            (sum(((rs.shares * t.price) * t.exchange_rate)) / sum(rs.shares)) AS average_price_base_currency,
-            public.first(t.price, 1 ORDER BY t.date DESC, t.transaction_id DESC) AS last_purchase_price,
-            (sum((rs.shares * rs.price_adjusted)) / sum(rs.shares)) AS average_price_adjusted,
-            sum(((rs.shares * rs.price_adjusted) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure_adjusted,
-            (sum((rs.shares * rs.price_adjusted_base_currency)) / sum(rs.shares)) AS average_price_adjusted_base_currency,
-            sum(((rs.shares * rs.price_adjusted_base_currency) * COALESCE(s_1.leverage, (1)::numeric))) AS expenditure_adjusted_base_currency
-           FROM ((public.transactions t
-             JOIN remaining_shares rs ON ((rs.transaction_id = t.transaction_id)))
-             LEFT JOIN public.securities s_1 ON ((s_1.ticker = t.ticker)))
-          GROUP BY t.portfolio_id, t.ticker, t.currency
-        )
- SELECT p.portfolio_id,
-    p.name AS portfolio_name,
-    os.ticker,
-    s.short_name,
-    s.market,
-    os.shares,
-    q.close AS last_price,
-    os.currency,
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END AS exchange_rate,
-    (q.close *
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END) AS last_price_base_currency,
-    round(os.average_price, 2) AS average_price,
-    round(os.average_price_base_currency, 2) AS average_price_base_currency,
-    COALESCE(s.leverage, (1)::numeric) AS leverage,
-    round((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure), 2) AS gain,
-    round((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure) / abs(os.expenditure)) * (100)::numeric), 2) AS percentage_gain,
-    round(((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END) - os.expenditure_base_currency), 2) AS gain_base_currency,
-    round(((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END) - os.expenditure_base_currency) / abs(os.expenditure_base_currency)) * (100)::numeric), 2) AS percentage_gain_base_currency,
-    round(((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)), 2) AS market_value,
-    round((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END), 2) AS market_value_base_currency,
-    round(os.expenditure_base_currency, 2) AS investment_base_currency,
-    round(os.average_price_adjusted, 2) AS average_price_adjusted,
-    round((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure_adjusted), 2) AS gain_adjusted,
-    round((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) - os.expenditure_adjusted) / abs(os.expenditure_adjusted)) * (100)::numeric), 2) AS percentage_gain_adjusted,
-    round(((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END) - os.expenditure_adjusted_base_currency), 2) AS gain_adjusted_base_currency,
-    round(((((((os.shares * COALESCE(q.close, os.last_purchase_price[1])) * COALESCE(s.leverage, (1)::numeric)) *
-        CASE
-            WHEN (os.currency = p.currency) THEN (1)::numeric
-            ELSE e.close
-        END) - os.expenditure_adjusted_base_currency) / abs(os.expenditure_adjusted_base_currency)) * (100)::numeric), 2) AS percentage_gain_adjusted_base_currency
-   FROM ((((owned_shares os
-     JOIN public.portfolios p ON ((os.portfolio_id = p.portfolio_id)))
-     LEFT JOIN public.securities s ON ((os.ticker = s.ticker)))
-     LEFT JOIN public.latest_quotes q ON ((os.ticker = q.ticker)))
-     LEFT JOIN public.latest_quotes e ON ((((e.ticker)::text = ((os.currency)::text || (p.currency)::text)) AND (os.currency <> p.currency))))
-  ORDER BY p.portfolio_id;
-
-
---
 -- Name: latest_quotes latest_quotes_before_insert_trigger; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -887,5 +863,5 @@ ALTER TABLE ONLY public.transactions
 -- PostgreSQL database dump complete
 --
 
-\unrestrict XhjyhYnPeYE5bnLlO5xQIQ9MmtHL0iZdMhk4uPsSG5y1U6EwA9ruI4obCMcPmcw
+\unrestrict 4TUz9l0m4ZTFIf2vjL9MxMgvQ7H6GE8BdE1fHco4c6aqpmf9npdhmzZbkXkE12e
 

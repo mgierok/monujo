@@ -10,24 +10,9 @@ Sprawdzono 2193 transakcje oraz 42 otwarte pozycje.
 
 | Priorytet | Obszar | Problem |
 | --- | --- | --- |
-| Wysoki | `owned_stocks` | Możliwość wielokrotnego naliczenia korekty ceny |
 | Średni | `portfolios_ext` | Niespójne traktowanie kosztów i przychodów operacji finansowych |
 | Średni | `latest_quotes`, `owned_stocks` | Brak kontroli aktualności i kompletności wyceny |
 | Średni | Schemat | Brak części ograniczeń integralności |
-
-## 1. Korekty ceny w `owned_stocks`
-
-Korekty ceny są sumowane przed połączeniem z widokiem `disposals`, jednak następnie widok ponownie sumuje tę samą wartość po połączeniu. Korekta wynosząca 2 PLN na akcję, powielona przez trzy rekordy rozliczeń danej transakcji, zostanie uwzględniona jako 6 PLN na akcję.
-
-Na dzień analizy żadna otwarta transakcja z korektami nie była dotknięta tym konkretnym błędem. Istnieje 26 otwartych transakcji z korektami.
-
-Widok wykorzystuje kurs walutowy pierwotnego zakupu do przeliczenia korekt i ignoruje `price_adjustments.exchange_rate`. Dla dwóch otwartych transakcji ASML.US (4160 i 4173) zapisane kursy dają inne wartości korekt w walucie bazowej. Znaczenie kursu korekty oraz istniejących wartości domyślnych `1` wymaga potwierdzenia.
-
-Widok uwzględnia także korekty z przyszłą datą. Brak zabezpieczenia przed zerowym kosztem skorygowanym może spowodować błąd dzielenia przez zero w polach procentowych.
-
-Rozwiązanie powinno niezależnie agregować rozliczenia ilościowe i korekty do jednego rekordu na transakcję. Następnie należy połączyć wyniki i bezpiecznie obliczyć wartości procentowe.
-
-[Definicja skorygowanej ceny](../db/schema.dump.sql#L725)
 
 ## 2. Notowania i kursy walut
 
@@ -83,7 +68,7 @@ Przy obecnej wielkości bazy indeksy mają niższy priorytet niż poprawność o
 ## Zalecana kolejność prac
 
 1. Ujednolicić rozliczanie operacji finansowych w saldzie gotówki i zysku, potwierdzając konwencję kwot brutto oraz netto.
-2. Poprawić naliczanie korekt i przeliczanie walut oraz obsługę brakujących i nieaktualnych notowań.
+2. Poprawić obsługę brakujących i nieaktualnych notowań oraz brakujących kursów walut.
 3. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
 
 Model danych wykorzystuje odpowiednie typy `numeric` do przechowywania wartości finansowych i ilości instrumentów. Największe problemy dotyczą formuł agregujących wyniki finansowe. Ich poprawienie jest możliwe w ramach istniejącego modelu danych.
