@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict KddQvE3aVx2r0jtzbER3Ft3tSKS02j4jO6jwzhzrwRxRzHCe6WPhawMMxCy08z2
+\restrict JViRuaPR5Ai0g4LCySuNT3zIGqap852Zd0Z8gqGEZKliEPHeXUU0ArCQE9EFcp7
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -392,11 +392,11 @@ CREATE TABLE public.securities (
 CREATE VIEW public.portfolios_ext AS
  WITH cache AS (
          SELECT o.portfolio_id,
-            round(sum((o.value * (
+            sum(
                 CASE
-                    WHEN (o.type = 'withdraw'::public.financing_operation) THEN '-1'::integer
-                    ELSE 1
-                END)::numeric)), 2) AS value,
+                    WHEN (o.type = 'withdraw'::public.financing_operation) THEN (- o.value)
+                    ELSE o.value
+                END) AS value,
             sum(o.commision) AS commision
            FROM public.operations o
           GROUP BY o.portfolio_id
@@ -447,7 +447,7 @@ CREATE VIEW public.portfolios_ext AS
                     d_1.disposed
                    FROM ((public.disposals d_1
                      JOIN public.transactions tout ON ((d_1.out_transaction_id = tout.transaction_id)))
-                     JOIN public.annual_range ar_1 ON (((ar_1.range @> tout.date) AND (ar_1.year = (date_part('year'::text, ('now'::text)::date))::smallint))))
+                     JOIN public.annual_range ar_1 ON (((ar_1.range @> tout.date) AND (ar_1.year = (EXTRACT(year FROM CURRENT_DATE))::smallint))))
                 ), annual_transactions AS (
                  SELECT annual_disposals.in_transaction_id AS transaction_id
                    FROM annual_disposals
@@ -466,8 +466,8 @@ CREATE VIEW public.portfolios_ext AS
                     sum((((d_1.disposed_shares * tin.price) * tin.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS outcome,
                     sum((((d_1.disposed_shares * tout.price) * tout.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS income
                    FROM (((annual_disposals d_1
-                     JOIN public.transactions tout ON ((d_1.out_transaction_id = tout.transaction_id)))
-                     JOIN public.transactions tin ON ((d_1.in_transaction_id = tin.transaction_id)))
+                     JOIN public.transactions tout ON ((tout.transaction_id = d_1.out_transaction_id)))
+                     JOIN public.transactions tin ON ((tin.transaction_id = d_1.in_transaction_id)))
                      LEFT JOIN public.securities s ON ((s.ticker = tin.ticker)))
                   WHERE d_1.disposed
                   GROUP BY tin.portfolio_id
@@ -484,7 +484,7 @@ CREATE VIEW public.portfolios_ext AS
                     d_1.disposed_shares,
                     d_1.disposed
                    FROM (public.disposals d_1
-                     JOIN public.transactions tout ON (((d_1.out_transaction_id = tout.transaction_id) AND (date_part('year'::text, tout.date) = date_part('year'::text, ('now'::text)::date)) AND (date_part('month'::text, tout.date) = date_part('month'::text, ('now'::text)::date)))))
+                     JOIN public.transactions tout ON (((d_1.out_transaction_id = tout.transaction_id) AND (EXTRACT(year FROM tout.date) = EXTRACT(year FROM CURRENT_DATE)) AND (EXTRACT(month FROM tout.date) = EXTRACT(month FROM CURRENT_DATE)))))
                 ), month_transactions AS (
                  SELECT month_disposals.in_transaction_id AS transaction_id
                    FROM month_disposals
@@ -503,8 +503,8 @@ CREATE VIEW public.portfolios_ext AS
                     sum((((d_1.disposed_shares * tin.price) * tin.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS outcome,
                     sum((((d_1.disposed_shares * tout.price) * tout.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS income
                    FROM (((month_disposals d_1
-                     JOIN public.transactions tout ON ((d_1.out_transaction_id = tout.transaction_id)))
-                     JOIN public.transactions tin ON ((d_1.in_transaction_id = tin.transaction_id)))
+                     JOIN public.transactions tout ON ((tout.transaction_id = d_1.out_transaction_id)))
+                     JOIN public.transactions tin ON ((tin.transaction_id = d_1.in_transaction_id)))
                      LEFT JOIN public.securities s ON ((s.ticker = tin.ticker)))
                   WHERE d_1.disposed
                   GROUP BY tin.portfolio_id
@@ -518,17 +518,17 @@ CREATE VIEW public.portfolios_ext AS
  SELECT p.portfolio_id,
     p.name,
     p.currency,
-    round(((((c.value - c.commision) - COALESCE(e.value, (0)::numeric)) - COALESCE(e.commision, (0)::numeric)) - COALESCE(e.tax, (0)::numeric)), 2) AS cache_value,
+    cb.value AS cache_value,
     round(gss.value, 2) AS gain_of_sold_shares,
     e.commision,
     e.tax,
     round(oss.gain_of_owned_shares, 2) AS gain_of_owned_shares,
     round((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)), 2) AS estimated_gain,
     round((((((((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)) - e.commision) - e.tax) - COALESCE(d.commision, (0)::numeric)) - COALESCE(d.tax, (0)::numeric)) - COALESCE(bi.commision, (0)::numeric)) - COALESCE(bi.tax, (0)::numeric)), 2) AS estimated_gain_costs_inc,
-    round((COALESCE(((((c.value - c.commision) - e.value) - e.commision) - e.tax), (0)::numeric) + COALESCE(oss.market_value_base_currency, (0)::numeric)), 2) AS estimated_value,
+    (cb.value + COALESCE(oss.market_value_base_currency, (0)::numeric)) AS estimated_value,
     COALESCE(round((ab.income - ab.outcome), 2), (0)::numeric) AS annual_balance,
     COALESCE(round((mb.income - mb.outcome), 2), (0)::numeric) AS month_balance
-   FROM ((((((((public.portfolios p
+   FROM (((((((((public.portfolios p
      LEFT JOIN cache c ON ((c.portfolio_id = p.portfolio_id)))
      LEFT JOIN dividend d ON ((d.portfolio_id = p.portfolio_id)))
      LEFT JOIN bondinterest bi ON ((bi.portfolio_id = p.portfolio_id)))
@@ -536,7 +536,8 @@ CREATE VIEW public.portfolios_ext AS
      LEFT JOIN gain_of_sold_shares gss ON ((gss.portfolio_id = p.portfolio_id)))
      LEFT JOIN owned_shares_summary oss ON ((oss.portfolio_id = p.portfolio_id)))
      LEFT JOIN annual_balance ab ON ((ab.portfolio_id = p.portfolio_id)))
-     LEFT JOIN month_balance mb ON ((mb.portfolio_id = p.portfolio_id)));
+     LEFT JOIN month_balance mb ON ((mb.portfolio_id = p.portfolio_id)))
+     CROSS JOIN LATERAL ( SELECT round(((((COALESCE(c.value, (0)::numeric) - COALESCE(c.commision, (0)::numeric)) - COALESCE(e.value, (0)::numeric)) - COALESCE(e.commision, (0)::numeric)) - COALESCE(e.tax, (0)::numeric)), 2) AS value) cb);
 
 
 --
@@ -856,5 +857,5 @@ ALTER TABLE ONLY public.transactions
 -- PostgreSQL database dump complete
 --
 
-\unrestrict KddQvE3aVx2r0jtzbER3Ft3tSKS02j4jO6jwzhzrwRxRzHCe6WPhawMMxCy08z2
+\unrestrict JViRuaPR5Ai0g4LCySuNT3zIGqap852Zd0Z8gqGEZKliEPHeXUU0ArCQE9EFcp7
 

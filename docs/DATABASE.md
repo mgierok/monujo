@@ -1,6 +1,6 @@
 # Monujo database
 
-A guide for AI agents working with Monujo investment portfolios. The definitions for objects in the `public` schema come from [`db/schema.dump.sql`](../db/schema.dump.sql) and [the migrations](../db/migrations/). The dump contains schema definitions only and reflects the last exported database schema. Pending migrations describe changes to be applied before the next export. The dump was generated from PostgreSQL 19.0 using pg_dump 19.0 and includes the `btree_gin`, `btree_gist`, `citext`, and `cube` extensions. Application queries are in [`repository.go`](../repository.go).
+A guide for AI agents working with Monujo investment portfolios. The database uses PostgreSQL 19.0 and includes the `btree_gin`, `btree_gist`, `citext`, and `cube` extensions. [`db/schema.dump.sql`](../db/schema.dump.sql) contains the last exported schema definitions. Application queries are in [`repository.go`](../repository.go).
 
 ## Where to start
 
@@ -50,9 +50,7 @@ Portfolio, transaction, operation, and adjustment IDs default to values from seq
 - `disposals` is a read-only view over `transactions`. It computes FIFO separately for each `(portfolio_id, ticker)`, across all currencies, in `date, transaction_id` order. It builds cumulative quantity ranges for buys and sells and matches their overlapping quantities. The earlier transaction opens the lot and the later one closes it. Any unmatched quantity remains open, including when a transaction reverses the direction of a position.
 - Each match produces two `disposals` rows, identified by `(in_transaction_id, out_transaction_id)`. The row with `disposed = true` points to the lot being closed through `in_transaction_id` and to the transaction that closed it through `out_transaction_id`. The mirror row has `disposed = false`, the two IDs reversed, and the opposite sign for `disposed_shares`.
 - To find what remains of a lot, subtract the sum of **all** `disposals.disposed_shares` for its `in_transaction_id` from `transactions.shares`. Use a sum of `0` when there are no matches. For realized gains, use only rows with `disposed = true`. `disposed_shares` can be negative when closing a short position.
-- Inserts, updates, deletes, backdated trades, and multi-row imports are reflected automatically in the view using the transaction snapshot of the query. Preserve transaction IDs and dates when restoring history, because the ID determines the order within each day. Deleting a transaction still cascades to its price adjustments.
-- [Migration 005](../db/migrations/005_disposals_view.sql) removes the old `transactions_after_insert` trigger and function, replaces the stored `disposals` table with the view, and rebinds dependent views. Its read permissions and the definitions and permissions of existing dependent views are carried over. Historic results are recalculated from the recorded transaction dates, so check the disputed BTCUSD dates against source documents as described in the [database review](DATABASE_REVIEW.md).
-- When restoring an older data dump, omit the stored `disposals` rows when restoring into the new schema, since the view calculates them from `transactions`.
+- Inserts, updates, deletes, backdated trades, and multi-row imports are reflected automatically in the view using the transaction snapshot of the query. Preserve transaction IDs and dates when restoring history, because the ID determines the order within each day. Deleting a transaction cascades to its price adjustments. Historical results depend on the recorded transaction dates, so check the disputed BTCUSD dates against source documents as described in the [database review](DATABASE_REVIEW.md).
 
 ## Quotes, exchange rates, and open positions
 
@@ -64,9 +62,9 @@ Portfolio, transaction, operation, and adjustment IDs default to values from seq
 
 ## Portfolio results
 
-- `portfolios_ext.cache_value` is the cash balance. The view reverses the sign of `operations.value` for withdrawals, so a withdrawal recorded as `100` contributes `-100` to the operations total. From that total it subtracts `operations.commision`, the net transaction value, `transactions.commision`, and `transactions.tax`.
+- `portfolios_ext.cache_value` is the cash balance. The view reverses the sign of `operations.value` for withdrawals, so a withdrawal recorded as `100` contributes `-100` to the operations total. From that total it subtracts `operations.commision`, the net transaction value, `transactions.commision`, and `transactions.tax`. The view calculates that balance once for both cash and portfolio value and rounds the completed balance to two decimal places. Missing transaction or operation totals contribute zero. A portfolio with no transactions and no operations has a zero balance. The balance assumes that all relevant cash movements are recorded in `operations`.
 - `gain_of_sold_shares` is the realized gain on closed lots in the portfolio's base currency before costs. Each row with `disposed = true` contributes `disposed_shares × leverage × (closing price × closing exchange rate − opening price × opening exchange rate)`. For a single portfolio, filter on the opening transaction's `portfolio_id`.
-- `gain_of_owned_shares` sums `owned_stocks.gain_base_currency`. `estimated_gain` combines realized gains, gains on open positions, dividends, and bond interest. `estimated_gain_costs_inc` also deducts commissions and taxes on transactions, dividends, and bond interest. `estimated_value` adds the value of open positions to the cash component defined in that expression. Fields have their own rules for handling missing data. For example, `cache_value` can be `NULL` when there are no operations, and `estimated_value` applies `COALESCE` separately to the full cash component and the sum of position values.
+- `gain_of_owned_shares` sums `owned_stocks.gain_base_currency`. `estimated_gain` combines realized gains, gains on open positions, dividends, and bond interest. `estimated_gain_costs_inc` also deducts commissions and taxes on transactions, dividends, and bond interest. `estimated_value` adds the sum of open position market values to `cache_value`. A portfolio with cash and no open positions has an estimated value equal to its cash balance. Individual position values remain available in `owned_stocks.market_value_base_currency`. Missing exchange rates can still cause incomplete position valuations, as described in the [database review](DATABASE_REVIEW.md).
 - `annual_balance` and `month_balance` cover the current year and month, respectively. They select disposals by the date of the transaction referenced by `out_transaction_id`. The annual calculation uses the `annual_range.range` for the current `year`. Proceeds and lot costs use only rows with `disposed = true`. For each period, the view counts the full commission and tax once per distinct transaction ID appearing on either side of the selected disposal rows. A period with no applicable disposals returns `0`. When the annual result is zero, also check whether the year has a row in `annual_range`.
 
 ## Diagnostic queries
@@ -118,7 +116,3 @@ LEFT JOIN public.latest_quotes AS q ON q.ticker = o.ticker
 WHERE o.portfolio_id = $1
 ORDER BY o.ticker, o.currency;
 ```
-
-## Older schemas
-
-[`db/migrations/`](../db/migrations/) contains changes for older installations. 
