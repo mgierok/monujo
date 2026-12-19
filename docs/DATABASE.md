@@ -6,7 +6,7 @@ A guide for AI agents working with Monujo investment portfolios. The database us
 
 | What you need | Read from | Filter or key |
 | --- | --- | --- |
-| A portfolio and its base currency | `portfolios` | `portfolio_id` |
+| A portfolio, its base currency, and funding mode | `portfolios` | `portfolio_id` |
 | Buy and sell history | `transactions` | Filter by `portfolio_id` and optionally `ticker`. Order by `date, transaction_id`. |
 | Deposits, withdrawals, dividends, and interest | `operations` | Filter by `portfolio_id` and optionally `type`. Order by `date, operation_id`. |
 | The lots closed by a sale or a purchase that covers a short position | `disposals` joined to `transactions` twice | `out_transaction_id` and `disposed = true` |
@@ -19,9 +19,9 @@ A guide for AI agents working with Monujo investment portfolios. The database us
 
 | Object | Primary key | Columns and purpose |
 | --- | --- | --- |
-| `portfolios` | `portfolio_id` | `name`, `currency` (base currency). Portfolio names can repeat. |
+| `portfolios` | `portfolio_id` | `name`, `currency` (base currency), `automatic_funding` (boolean, defaults to `false`). Portfolio names can repeat. |
 | `transactions` | `transaction_id` | `portfolio_id`, `date`, `ticker`, `price`, `currency`, `shares`, `commision`, `exchange_rate`, `tax` (defaults to `0`), and optional `price_alt`. |
-| `operations` | `operation_id` | `portfolio_id`, `date`, `type`, optional `value` and `description`, and `commision` and `tax` (both default to `0`). The portfolio view treats `value` as an amount already in the portfolio's base currency. |
+| `operations` | `operation_id` | `portfolio_id`, `date`, `type`, optional `value` and `description`, `commision` and `tax` (both default to `0`), and optional unique `transaction_id` linking an automatic cash movement to its trade. The portfolio view treats `value` as an amount already in the portfolio's base currency. |
 | `price_adjustments` | `price_adjustment_id` | `transaction_id`, `date`, `adjustment` (a per-unit price adjustment), and `exchange_rate` (defaults to `1` and allows `NULL`). A transaction can have multiple adjustments. |
 | `securities` | `ticker` | `short_name`, `full_name`, `market`, `leverage` (defaults to `1`), `quotes_source`, and optional `provider_ticker` (the provider's symbol). |
 | `quotes` | `(ticker, date)` | Daily quote history. `open`, `high`, `low`, `close`, `volume`, and `openint` can be `NULL`. |
@@ -34,6 +34,7 @@ Portfolio, transaction, operation, and adjustment IDs default to values from seq
 | --- | --- | --- |
 | `transactions.portfolio_id` → `portfolios.portfolio_id` | `CASCADE` | `RESTRICT` |
 | `operations.portfolio_id` → `portfolios.portfolio_id` | `NO ACTION` | `NO ACTION` |
+| `operations.transaction_id` → `transactions.transaction_id` | `CASCADE` | `CASCADE` |
 | `price_adjustments.transaction_id` → `transactions.transaction_id` | `CASCADE` | `CASCADE` |
 
 `ticker` is a shared `character(12)` identifier in `securities`, `transactions`, and both quote tables. These joins have no foreign key constraints. A ticker can appear in transactions or quotes without a matching row in `securities`, so valuation queries use `LEFT JOIN` and fall back to a leverage of `1`. Use `trim(ticker)` for display.
@@ -51,6 +52,15 @@ Portfolio, transaction, operation, and adjustment IDs default to values from seq
 - Each match produces two `disposals` rows, identified by `(in_transaction_id, out_transaction_id)`. The row with `disposed = true` points to the lot being closed through `in_transaction_id` and to the transaction that closed it through `out_transaction_id`. The mirror row has `disposed = false`, the two IDs reversed, and the opposite sign for `disposed_shares`.
 - To find what remains of a lot, subtract the sum of **all** `disposals.disposed_shares` for its `in_transaction_id` from `transactions.shares`. Use a sum of `0` when there are no matches. For realized gains, use only rows with `disposed = true`. `disposed_shares` can be negative when closing a short position.
 - Inserts, updates, deletes, backdated trades, and multi-row imports are reflected automatically in the view using the transaction snapshot of the query. Preserve transaction IDs and dates when restoring history, because the ID determines the order within each day. Deleting a transaction cascades to its price adjustments. Historical results depend on the recorded transaction dates, so check the disputed BTCUSD dates against source documents as described in the [database review](DATABASE_REVIEW.md).
+
+## Portfolio funding
+
+- `portfolios.automatic_funding` is `false` for manually funded portfolios and `true` for automatically funded portfolios. The application displays the funding mode in portfolio selection and portfolio results. Users can record independent financial operations in either mode.
+- The `transactions_sync_funding` trigger calls `sync_transaction_funding()` after a transaction is inserted or updated. For a new trade in an automatically funded portfolio, it creates one linked financial operation on the transaction date. Its signed amount in the portfolio currency is `shares × price × exchange_rate × leverage + commision + tax`, using leverage `1` when the instrument has no metadata. A positive amount is a deposit funding the trade, and a negative amount is a withdrawal of the net proceeds. A sale whose costs exceed its proceeds requires a deposit for the shortfall.
+- The linked operation's `value` is the absolute amount, with full numeric precision, and its own `commision` and `tax` are zero because the transaction's costs are already included. The unique `operations.transaction_id` allows one funding operation per transaction. These movements offset the corresponding transaction's effect on the cash balance.
+- Updates to a linked transaction synchronize its funding operation, and deleting the transaction cascades to the linked operation. The application displays the associated transaction ID and permits removal of linked operations through their transaction. Independent manual operations have a null `transaction_id`.
+- Changing the funding flag controls new trades. Existing linked operations follow their transactions, while existing manual trade history retains its recorded cash movements. When moving a trade to another portfolio, the destination's funding mode determines whether to create, move, or remove its linked operation.
+- For a data-only restore into an existing schema, disable `transactions_sync_funding` while restoring transactions and their stored funding operations, then re-enable it so the restored operation IDs and links are preserved.
 
 ## Quotes, exchange rates, and open positions
 

@@ -48,14 +48,15 @@ func (r *Repository) Currencies() (Currencies, error) {
 }
 
 type Operation struct {
-	OperationId int64     `db:"operation_id"`
-	PortfolioId int64     `db:"portfolio_id"`
-	Date        time.Time `db:"date"`
-	Type        string    `db:"type"`
-	Value       float64   `db:"value"`
-	Description string    `db:"description"`
-	Commision   float64   `db:"commision"`
-	Tax         float64   `db:"tax"`
+	OperationId   int64         `db:"operation_id"`
+	PortfolioId   int64         `db:"portfolio_id"`
+	TransactionId sql.NullInt64 `db:"transaction_id"`
+	Date          time.Time     `db:"date"`
+	Type          string        `db:"type"`
+	Value         float64       `db:"value"`
+	Description   string        `db:"description"`
+	Commision     float64       `db:"commision"`
+	Tax           float64       `db:"tax"`
 }
 
 type Operations []Operation
@@ -81,6 +82,7 @@ func (r *Repository) PortfolioOperations(portfolio Portfolio) (Operations, error
 		`SELECT
 		operation_id,
 		portfolio_id,
+		transaction_id,
 		date,
 		type,
 		value,
@@ -98,8 +100,18 @@ func (r *Repository) PortfolioOperations(portfolio Portfolio) (Operations, error
 }
 
 func (r *Repository) DeleteOperation(operation Operation) error {
-	_, err := r.db.Exec("DELETE FROM operations  WHERE portfolio_id = $1 AND operation_id = $2", operation.PortfolioId, operation.OperationId)
-	return err
+	result, err := r.db.Exec("DELETE FROM operations WHERE portfolio_id = $1 AND operation_id = $2 AND transaction_id IS NULL", operation.PortfolioId, operation.OperationId)
+	if err != nil {
+		return err
+	}
+	deleted, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if deleted == 0 {
+		return fmt.Errorf("operation %d is linked to a transaction or no longer exists", operation.OperationId)
+	}
+	return nil
 }
 
 type OperationType struct {
@@ -121,12 +133,20 @@ func (r *Repository) FinancialOperationTypes() (FinancialOperationTypes, error) 
 }
 
 type Portfolio struct {
-	PortfolioId int64  `db:"portfolio_id"`
-	Name        string `db:"name"`
-	Currency    string `db:"currency"`
+	PortfolioId      int64  `db:"portfolio_id"`
+	Name             string `db:"name"`
+	Currency         string `db:"currency"`
+	AutomaticFunding bool   `db:"automatic_funding"`
 }
 
 type Portfolios []Portfolio
+
+func (p Portfolio) FundingType() string {
+	if p.AutomaticFunding {
+		return "Automatic"
+	}
+	return "Manual"
+}
 
 type PortfolioExt struct {
 	Portfolio
@@ -146,13 +166,17 @@ type PortfoliosExt []PortfolioExt
 
 func (r *Repository) PortfoliosExt() (PortfoliosExt, error) {
 	portfolios := PortfoliosExt{}
-	err := r.db.Select(&portfolios, "SELECT portfolio_id, name, currency, cache_value, gain_of_sold_shares, commision, tax, gain_of_owned_shares, estimated_gain, estimated_gain_costs_inc, estimated_value, annual_balance, month_balance FROM portfolios_ext ORDER BY portfolio_id")
+	err := r.db.Select(&portfolios, `SELECT e.portfolio_id, e.name, e.currency, p.automatic_funding,
+		e.cache_value, e.gain_of_sold_shares, e.commision, e.tax, e.gain_of_owned_shares,
+		e.estimated_gain, e.estimated_gain_costs_inc, e.estimated_value, e.annual_balance, e.month_balance
+		FROM portfolios_ext e JOIN portfolios p ON p.portfolio_id = e.portfolio_id
+		ORDER BY e.portfolio_id`)
 	return portfolios, err
 }
 
 func (r *Repository) Portfolios() (Portfolios, error) {
 	portfolios := Portfolios{}
-	err := r.db.Select(&portfolios, "SELECT portfolio_id, name, currency FROM portfolios ORDER BY portfolio_id ASC")
+	err := r.db.Select(&portfolios, "SELECT portfolio_id, name, currency, automatic_funding FROM portfolios ORDER BY portfolio_id ASC")
 	return portfolios, err
 }
 

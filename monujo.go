@@ -138,6 +138,7 @@ func (m *monujo) summary() {
 	for _, pe := range portfoliosExt {
 		data = append(data, []interface{}{
 			pe.Name,
+			pe.FundingType(),
 			pe.CacheValue,
 			pe.GainOfSoldShares,
 			pe.GainOfOwnedShares,
@@ -151,6 +152,7 @@ func (m *monujo) summary() {
 
 	header = []string{
 		"Portfolio Name",
+		"Funding",
 		"Cache Value",
 		"Gain of Sold Shares",
 		"Gain Of Ownded Shares",
@@ -225,6 +227,7 @@ func (m *monujo) listOperations() {
 		data = append(data, []interface{}{
 			o.OperationId,
 			o.PortfolioId,
+			o.TransactionId,
 			o.Date,
 			o.Type,
 			o.Value,
@@ -236,6 +239,7 @@ func (m *monujo) listOperations() {
 	header := []string{
 		"Operation ID",
 		"Portfolio ID",
+		"Transaction ID",
 		"Date",
 		"Type",
 		"Value",
@@ -251,6 +255,10 @@ func (m *monujo) listOperations() {
 	}
 
 	operation := m.pickOperation(operations)
+	if operation.TransactionId.Valid {
+		m.screen.PrintText("This automatic operation is linked to transaction %d. Delete the transaction to remove it.\n", operation.TransactionId.Int64)
+		return
+	}
 	err = m.repository.DeleteOperation(operation)
 	log.PanicIfError(err)
 	m.screen.PrintText("Operation has been removed\n")
@@ -434,11 +442,12 @@ func (m *monujo) portfolio() Portfolio {
 	header := []string{
 		"Portfolio Id",
 		"Portfolio Name",
+		"Funding",
 	}
 
 	var data [][]interface{}
 	for _, p := range portfolios {
-		data = append(data, []interface{}{p.PortfolioId, p.Name})
+		data = append(data, []interface{}{p.PortfolioId, p.Name, p.FundingType()})
 	}
 
 	m.screen.PrintTable(header, data)
