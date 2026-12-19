@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict sDdJ7XeM3UmoAHq5CUzrJQzVZdIcf2YePoXirMY9IMjSEgbuTE9ukYtoC6vpdxO
+\restrict PITkleDcrXGuqbd2uKghyUBCbeeqQ8gXkx1phnJFhYWwsSd6gCuvqxSyfI7RL2f
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -127,6 +127,42 @@ $$;
 
 
 --
+-- Name: set_price_adjustment_transaction_date(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_price_adjustment_transaction_date() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+    SELECT t.date INTO NEW.transaction_date
+    FROM public.transactions t
+    WHERE t.transaction_id = NEW.transaction_id;
+
+    RETURN NEW;
+END;
+$$;
+
+
+--
+-- Name: set_transaction_leverage(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.set_transaction_leverage() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+BEGIN
+    SELECT s.leverage INTO NEW.leverage
+    FROM public.securities s
+    WHERE s.ticker = NEW.ticker;
+
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: sync_transaction_funding(); Type: FUNCTION; Schema: public; Owner: -
 --
 
@@ -240,6 +276,7 @@ CREATE TABLE public.transactions (
     commision numeric NOT NULL,
     exchange_rate numeric NOT NULL,
     price_alt numeric,
+    leverage numeric NOT NULL,
     CONSTRAINT transactions_commision_check CHECK ((commision >= (0)::numeric)),
     CONSTRAINT transactions_exchange_rate_check CHECK ((exchange_rate > (0)::numeric)),
     CONSTRAINT transactions_price_check CHECK ((price > (0)::numeric)),
@@ -336,10 +373,11 @@ CREATE TABLE public.operations (
     portfolio_id integer NOT NULL,
     date date NOT NULL,
     type public.financing_operation NOT NULL,
-    value numeric,
+    value numeric NOT NULL,
     description character varying(128),
     commision numeric DEFAULT 0 NOT NULL,
-    transaction_id integer
+    transaction_id integer,
+    CONSTRAINT operations_value_check CHECK (((value >= (0)::numeric) AND (value < 'Infinity'::numeric)))
 );
 
 
@@ -383,7 +421,10 @@ CREATE TABLE public.price_adjustments (
     transaction_id integer NOT NULL,
     date date NOT NULL,
     adjustment numeric NOT NULL,
-    exchange_rate numeric DEFAULT 1
+    exchange_rate numeric DEFAULT 1,
+    transaction_date date NOT NULL,
+    CONSTRAINT price_adjustments_date_check CHECK ((date >= transaction_date)),
+    CONSTRAINT price_adjustments_exchange_rate_check CHECK (((exchange_rate > (0)::numeric) AND (exchange_rate < 'Infinity'::numeric)))
 );
 
 
@@ -399,6 +440,7 @@ CREATE TABLE public.securities (
     leverage numeric DEFAULT 1 NOT NULL,
     quotes_source public.quotes_source,
     provider_ticker text,
+    CONSTRAINT securities_leverage_check CHECK (((leverage > (0)::numeric) AND (leverage < 'Infinity'::numeric))),
     CONSTRAINT securities_ticker_check CHECK ((TRIM(BOTH FROM ticker) <> ''::text))
 );
 
@@ -757,11 +799,69 @@ ALTER TABLE ONLY public.securities
 
 
 --
+-- Name: securities securities_ticker_leverage_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.securities
+    ADD CONSTRAINT securities_ticker_leverage_key UNIQUE (ticker, leverage);
+
+
+--
 -- Name: transactions transactions_pkey; Type: CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.transactions
     ADD CONSTRAINT transactions_pkey PRIMARY KEY (transaction_id);
+
+
+--
+-- Name: transactions transactions_transaction_id_date_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.transactions
+    ADD CONSTRAINT transactions_transaction_id_date_key UNIQUE (transaction_id, date);
+
+
+--
+-- Name: operations_portfolio_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX operations_portfolio_date_idx ON public.operations USING btree (portfolio_id, date, operation_id);
+
+
+--
+-- Name: price_adjustments_transaction_id_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX price_adjustments_transaction_id_date_idx ON public.price_adjustments USING btree (transaction_id, date);
+
+
+--
+-- Name: transactions_portfolio_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transactions_portfolio_date_idx ON public.transactions USING btree (portfolio_id, date, transaction_id);
+
+
+--
+-- Name: transactions_ticker_portfolio_date_idx; Type: INDEX; Schema: public; Owner: -
+--
+
+CREATE INDEX transactions_ticker_portfolio_date_idx ON public.transactions USING btree (ticker, portfolio_id, date, transaction_id);
+
+
+--
+-- Name: price_adjustments price_adjustments_set_transaction_date; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER price_adjustments_set_transaction_date BEFORE INSERT OR UPDATE OF transaction_id ON public.price_adjustments FOR EACH ROW EXECUTE FUNCTION public.set_price_adjustment_transaction_date();
+
+
+--
+-- Name: transactions transactions_set_leverage; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER transactions_set_leverage BEFORE INSERT OR UPDATE OF ticker ON public.transactions FOR EACH ROW EXECUTE FUNCTION public.set_transaction_leverage();
 
 
 --
@@ -796,11 +896,11 @@ ALTER TABLE ONLY public.operations
 
 
 --
--- Name: price_adjustments price_adjustments_transaction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: price_adjustments price_adjustments_transaction_date_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.price_adjustments
-    ADD CONSTRAINT price_adjustments_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES public.transactions(transaction_id) ON UPDATE CASCADE ON DELETE CASCADE;
+    ADD CONSTRAINT price_adjustments_transaction_date_fkey FOREIGN KEY (transaction_id, transaction_date) REFERENCES public.transactions(transaction_id, date) MATCH FULL ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -820,16 +920,16 @@ ALTER TABLE ONLY public.transactions
 
 
 --
--- Name: transactions transactions_ticker_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+-- Name: transactions transactions_ticker_leverage_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.transactions
-    ADD CONSTRAINT transactions_ticker_fkey FOREIGN KEY (ticker) REFERENCES public.securities(ticker) ON UPDATE RESTRICT ON DELETE RESTRICT;
+    ADD CONSTRAINT transactions_ticker_leverage_fkey FOREIGN KEY (ticker, leverage) REFERENCES public.securities(ticker, leverage) MATCH FULL ON UPDATE RESTRICT ON DELETE RESTRICT;
 
 
 --
 -- PostgreSQL database dump complete
 --
 
-\unrestrict sDdJ7XeM3UmoAHq5CUzrJQzVZdIcf2YePoXirMY9IMjSEgbuTE9ukYtoC6vpdxO
+\unrestrict PITkleDcrXGuqbd2uKghyUBCbeeqQ8gXkx1phnJFhYWwsSd6gCuvqxSyfI7RL2f
 
