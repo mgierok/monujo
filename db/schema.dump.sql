@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict 4TUz9l0m4ZTFIf2vjL9MxMgvQ7H6GE8BdE1fHco4c6aqpmf9npdhmzZbkXkE12e
+\restrict ykBFOGDfoVeqnItBdAKPayO5OJGFOv6NH0rRGgLzOZoRDu9zQTz4deygjLLzTI4
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -124,34 +124,6 @@ select case
     else p_state
      end;
 $$;
-
-
---
--- Name: latest_quotes_before_insert(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.latest_quotes_before_insert() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-                    BEGIN
-                        DELETE FROM latest_quotes where "ticker" = NEW."ticker";
-                        RETURN NEW;
-                    END;
-                    $$;
-
-
---
--- Name: quotes_before_insert(); Type: FUNCTION; Schema: public; Owner: -
---
-
-CREATE FUNCTION public.quotes_before_insert() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-                    BEGIN
-                        DELETE FROM quotes where "ticker" = NEW."ticker" AND "date" = NEW."date";
-                        RETURN NEW;
-                    END;
-                    $$;
 
 
 --
@@ -807,20 +779,6 @@ ALTER TABLE ONLY public.transactions
 
 
 --
--- Name: latest_quotes latest_quotes_before_insert_trigger; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER latest_quotes_before_insert_trigger BEFORE INSERT ON public.latest_quotes FOR EACH ROW EXECUTE FUNCTION public.latest_quotes_before_insert();
-
-
---
--- Name: quotes quotes_before_insert_trigger; Type: TRIGGER; Schema: public; Owner: -
---
-
-CREATE TRIGGER quotes_before_insert_trigger BEFORE INSERT ON public.quotes FOR EACH ROW EXECUTE FUNCTION public.quotes_before_insert();
-
-
---
 -- Name: transactions transactions_sync_funding; Type: TRIGGER; Schema: public; Owner: -
 --
 
@@ -863,5 +821,5 @@ ALTER TABLE ONLY public.transactions
 -- PostgreSQL database dump complete
 --
 
-\unrestrict 4TUz9l0m4ZTFIf2vjL9MxMgvQ7H6GE8BdE1fHco4c6aqpmf9npdhmzZbkXkE12e
+\unrestrict ykBFOGDfoVeqnItBdAKPayO5OJGFOv6NH0rRGgLzOZoRDu9zQTz4deygjLLzTI4
 

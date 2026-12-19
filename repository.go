@@ -181,16 +181,32 @@ type Quote quoteproviders.Quote
 
 type Quotes []Quote
 
+// StoreLatestQuote returns an empty ticker without an error if the quote is older than the stored one.
 func (r *Repository) StoreLatestQuote(quote Quote) (string, error) {
 	stmt, err := r.db.PrepareNamed(`
-		INSERT INTO latest_quotes (ticker, date, open, high, low, close, volume, openint)
+		INSERT INTO public.latest_quotes (ticker, date, open, high, low, close, volume, openint)
 		VALUES (:ticker, :date, :open, :high, :low, :close, :volume, :openint)
+		ON CONFLICT (ticker) DO UPDATE SET
+			date = EXCLUDED.date,
+			open = EXCLUDED.open,
+			high = EXCLUDED.high,
+			low = EXCLUDED.low,
+			close = EXCLUDED.close,
+			volume = EXCLUDED.volume,
+			openint = EXCLUDED.openint
+		WHERE EXCLUDED.date >= latest_quotes.date
 		RETURNING ticker
 	`)
+	if err != nil {
+		return "", err
+	}
+	defer stmt.Close()
 
 	var t string
-	if nil == err {
-		err = stmt.Get(&t, quote)
+	err = stmt.Get(&t, quote)
+	if err == sql.ErrNoRows {
+		// A newer quote is already stored.
+		return "", nil
 	}
 
 	return t, err

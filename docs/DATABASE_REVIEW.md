@@ -11,33 +11,7 @@ Sprawdzono 2193 transakcje oraz 42 otwarte pozycje.
 | Priorytet | Obszar | Problem |
 | --- | --- | --- |
 | Średni | `portfolios_ext` | Niespójne traktowanie kosztów i przychodów operacji finansowych |
-| Średni | `latest_quotes`, `owned_stocks` | Brak kontroli aktualności i kompletności wyceny |
 | Średni | Schemat | Brak części ograniczeń integralności |
-
-## 2. Notowania i kursy walut
-
-Spośród 42 otwartych pozycji cztery mają brakujące lub stare notowania.
-
-| Instrument | Portfel | Problem |
-| --- | ---: | --- |
-| AMKR.US | 1 | Brak notowania |
-| ENPH.US | 1 | Ostatnie notowanie z 19.12.2025 |
-| BTCUSD | 16 | Ostatnie notowanie z 19.12.2025 |
-| EFI | 6 | Notowanie z 03.03.2017, cena 0 |
-
-Przy braku notowania `owned_stocks` wykorzystuje cenę ostatniej otwartej transakcji. Widok nie sygnalizuje daty wykorzystanej ceny ani tego, że wartość została obliczona w zastępstwie brakującego notowania. Zerowa cena EFI również wymaga weryfikacji znaczenia tego zapisu.
-
-Dodatkowe problemy:
-
-- Trigger `latest_quotes_before_insert` usuwa poprzednie notowanie niezależnie od daty nowego. Starsze notowanie może zastąpić nowsze.
-- Triggery tabel `quotes` i `latest_quotes` realizują zastępowanie rekordów poprzez `DELETE` i `INSERT`, co może powodować konflikty unikalności przy współbieżnym zapisie.
-- Brak wymaganego kursu walutowego powoduje `NULL` w wycenie pozycji w walucie portfela. Agregacja `SUM` w `portfolios_ext` może pominąć taką pozycję. Aktualnie wszystkie otwarte pozycje mają kurs potrzebny do wyceny.
-- Aplikacja odświeża pary walutowe względem PLN. Portfele w USD lub EUR posiadające instrumenty notowane w innych walutach mogą wymagać dodatkowych par lub przeliczenia kursów pośrednich.
-- Tabela historycznych notowań `quotes` jest pusta. `latest_quotes` zawiera 224 rekordy i jest zasilana niezależnie.
-
-Zalecane jest zastępowanie notowań w sposób atomowy z kontrolą daty, udostępnienie informacji o świeżości wyceny oraz jednoznaczne oznaczanie niekompletnej wyceny.
-
-[Triggery notowań](../db/schema.dump.sql#L133) · [Odświeżanie notowań](../repository.go#L296)
 
 ## 3. Operacje finansowe
 
@@ -50,7 +24,7 @@ Definicje salda gotówki i zysku w `portfolios_ext` stosują różne zasady rozl
 
 Przed zmianą trzeba potwierdzić, czy `operations.value` oznacza kwotę brutto czy netto, oraz czy `compounding` reprezentuje przychód z odsetek. Następnie należy zastosować spójną konwencję dla salda i wyników finansowych.
 
-[Definicja wyników portfela](../db/schema.dump.sql#L392)
+[Definicja wyników portfela](../db/schema.dump.sql#L515)
 
 ## 4. Integralność i wydajność schematu
 
@@ -68,8 +42,7 @@ Przy obecnej wielkości bazy indeksy mają niższy priorytet niż poprawność o
 ## Zalecana kolejność prac
 
 1. Ujednolicić rozliczanie operacji finansowych w saldzie gotówki i zysku, potwierdzając konwencję kwot brutto oraz netto.
-2. Poprawić obsługę brakujących i nieaktualnych notowań oraz brakujących kursów walut.
-3. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
+2. Uzupełnić ograniczenia integralności i potrzebne indeksy, zweryfikować daty transakcji BTCUSD, zaktualizować dokumentację oraz wygenerować zrzut schematu po zatwierdzeniu zmian.
 
 Model danych wykorzystuje odpowiednie typy `numeric` do przechowywania wartości finansowych i ilości instrumentów. Największe problemy dotyczą formuł agregujących wyniki finansowe. Ich poprawienie jest możliwe w ramach istniejącego modelu danych.
 

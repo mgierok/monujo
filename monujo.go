@@ -268,11 +268,13 @@ func (m *monujo) update() {
 	log.PanicIfError(err)
 
 	for q := range quotes {
-		_, err = m.repository.StoreLatestQuote(q)
-		if err == nil {
-			m.screen.PrintText("Ticker: %s Quote: %f\n", q.Ticker, q.Close)
-		} else {
+		ticker, err := m.repository.StoreLatestQuote(q)
+		if err != nil {
 			m.screen.PrintText("Update failed for %s\n", q.Ticker)
+		} else if ticker == "" {
+			m.screen.PrintText("Older quote skipped for %s\n", q.Ticker)
+		} else {
+			m.screen.PrintText("Ticker: %s Quote: %f\n", q.Ticker, q.Close)
 		}
 	}
 }
