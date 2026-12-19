@@ -2,7 +2,7 @@
 -- PostgreSQL database dump
 --
 
-\restrict JViRuaPR5Ai0g4LCySuNT3zIGqap852Zd0Z8gqGEZKliEPHeXUU0ArCQE9EFcp7
+\restrict gdR3YGlUwqATwXr7IkElNInat0ncBSYjpfM8kEfGL9b57iPrT2x9L0d7jPDOhb8
 
 -- Dumped from database version 19.0 (Postgres.app)
 -- Dumped by pg_dump version 19.0 (Postgres.app)
@@ -155,6 +155,71 @@ CREATE FUNCTION public.quotes_before_insert() RETURNS trigger
 
 
 --
+-- Name: sync_transaction_funding(); Type: FUNCTION; Schema: public; Owner: -
+--
+
+CREATE FUNCTION public.sync_transaction_funding() RETURNS trigger
+    LANGUAGE plpgsql
+    SET search_path TO 'pg_catalog', 'public'
+    AS $$
+DECLARE
+    fund_transaction boolean;
+    amount numeric;
+BEGIN
+    SELECT p.automatic_funding INTO fund_transaction
+    FROM public.portfolios p
+    WHERE p.portfolio_id = NEW.portfolio_id;
+
+    IF TG_OP = 'UPDATE' THEN
+        IF NEW.portfolio_id = OLD.portfolio_id THEN
+            -- A mode change applies to new trades. Keep existing linked
+            -- movements synchronized without funding historical manual trades.
+            SELECT EXISTS (
+                SELECT 1 FROM public.operations o
+                WHERE o.transaction_id = NEW.transaction_id
+            ) INTO fund_transaction;
+        ELSIF NOT fund_transaction THEN
+            DELETE FROM public.operations WHERE transaction_id = NEW.transaction_id;
+        END IF;
+    END IF;
+
+    IF NOT fund_transaction THEN
+        RETURN NEW;
+    END IF;
+
+    SELECT NEW.shares * NEW.price * NEW.exchange_rate
+           * COALESCE((SELECT s.leverage FROM public.securities s WHERE s.ticker = NEW.ticker), 1)
+           + NEW.commision
+    INTO amount;
+
+    INSERT INTO public.operations (
+        portfolio_id, date, type, value, description, commision, transaction_id
+    )
+    VALUES (
+        NEW.portfolio_id,
+        NEW.date,
+        CASE WHEN amount > 0 OR (amount = 0 AND NEW.shares > 0)
+             THEN 'deposit'::public.financing_operation
+             ELSE 'withdraw'::public.financing_operation END,
+        abs(amount),
+        format('Automatic cash flow for transaction %s', NEW.transaction_id),
+        0,
+        NEW.transaction_id
+    )
+    ON CONFLICT (transaction_id) DO UPDATE
+    SET portfolio_id = EXCLUDED.portfolio_id,
+        date = EXCLUDED.date,
+        type = EXCLUDED.type,
+        value = EXCLUDED.value,
+        description = EXCLUDED.description,
+        commision = EXCLUDED.commision;
+
+    RETURN NEW;
+END;
+$$;
+
+
+--
 -- Name: first(anyelement, integer); Type: AGGREGATE; Schema: public; Owner: -
 --
 
@@ -202,7 +267,6 @@ CREATE TABLE public.transactions (
     shares numeric NOT NULL,
     commision numeric NOT NULL,
     exchange_rate numeric NOT NULL,
-    tax numeric DEFAULT 0 NOT NULL,
     price_alt numeric,
     CONSTRAINT transactions_commision_check CHECK ((commision >= (0)::numeric)),
     CONSTRAINT transactions_exchange_rate_check CHECK ((exchange_rate > (0)::numeric)),
@@ -303,7 +367,7 @@ CREATE TABLE public.operations (
     value numeric,
     description character varying(128),
     commision numeric DEFAULT 0 NOT NULL,
-    tax numeric DEFAULT 0 NOT NULL
+    transaction_id integer
 );
 
 
@@ -366,7 +430,8 @@ SELECT
 CREATE TABLE public.portfolios (
     portfolio_id integer NOT NULL,
     name character varying(128) NOT NULL,
-    currency public.currency NOT NULL
+    currency public.currency NOT NULL,
+    automatic_funding boolean DEFAULT false NOT NULL
 );
 
 
@@ -403,24 +468,21 @@ CREATE VIEW public.portfolios_ext AS
         ), dividend AS (
          SELECT o.portfolio_id,
             sum(o.value) AS value,
-            sum(o.commision) AS commision,
-            sum(o.tax) AS tax
+            sum(o.commision) AS commision
            FROM public.operations o
           WHERE (o.type = 'dividend'::public.financing_operation)
           GROUP BY o.portfolio_id
         ), bondinterest AS (
          SELECT o.portfolio_id,
             sum(o.value) AS value,
-            sum(o.commision) AS commision,
-            sum(o.tax) AS tax
+            sum(o.commision) AS commision
            FROM public.operations o
           WHERE (o.type = 'bond interest'::public.financing_operation)
           GROUP BY o.portfolio_id
         ), expenditure AS (
          SELECT t.portfolio_id,
             sum((((t.shares * t.price) * t.exchange_rate) * COALESCE(s.leverage, (1)::numeric))) AS value,
-            sum(t.commision) AS commision,
-            sum(t.tax) AS tax
+            sum(t.commision) AS commision
            FROM (public.transactions t
              LEFT JOIN public.securities s ON ((s.ticker = t.ticker)))
           GROUP BY t.portfolio_id
@@ -456,8 +518,7 @@ CREATE VIEW public.portfolios_ext AS
                    FROM annual_disposals
                 ), annual_costs AS (
                  SELECT t.portfolio_id,
-                    sum(t.commision) AS commision,
-                    sum(t.tax) AS tax
+                    sum(t.commision) AS commision
                    FROM (public.transactions t
                      JOIN annual_transactions at ON ((at.transaction_id = t.transaction_id)))
                   GROUP BY t.portfolio_id
@@ -473,7 +534,7 @@ CREATE VIEW public.portfolios_ext AS
                   GROUP BY tin.portfolio_id
                 )
          SELECT ar.portfolio_id,
-            ((ar.outcome + ac.tax) + ac.commision) AS outcome,
+            (ar.outcome + ac.commision) AS outcome,
             ar.income
            FROM (annual_revenue ar
              JOIN annual_costs ac ON ((ac.portfolio_id = ar.portfolio_id)))
@@ -493,8 +554,7 @@ CREATE VIEW public.portfolios_ext AS
                    FROM month_disposals
                 ), month_costs AS (
                  SELECT t.portfolio_id,
-                    sum(t.commision) AS commision,
-                    sum(t.tax) AS tax
+                    sum(t.commision) AS commision
                    FROM (public.transactions t
                      JOIN month_transactions mt ON ((mt.transaction_id = t.transaction_id)))
                   GROUP BY t.portfolio_id
@@ -510,7 +570,7 @@ CREATE VIEW public.portfolios_ext AS
                   GROUP BY tin.portfolio_id
                 )
          SELECT mr.portfolio_id,
-            ((mr.outcome + mc.tax) + mc.commision) AS outcome,
+            (mr.outcome + mc.commision) AS outcome,
             mr.income
            FROM (month_revenue mr
              JOIN month_costs mc ON ((mc.portfolio_id = mr.portfolio_id)))
@@ -521,10 +581,9 @@ CREATE VIEW public.portfolios_ext AS
     cb.value AS cache_value,
     round(gss.value, 2) AS gain_of_sold_shares,
     e.commision,
-    e.tax,
     round(oss.gain_of_owned_shares, 2) AS gain_of_owned_shares,
     round((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)), 2) AS estimated_gain,
-    round((((((((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)) - e.commision) - e.tax) - COALESCE(d.commision, (0)::numeric)) - COALESCE(d.tax, (0)::numeric)) - COALESCE(bi.commision, (0)::numeric)) - COALESCE(bi.tax, (0)::numeric)), 2) AS estimated_gain_costs_inc,
+    round(((((((COALESCE(gss.value, (0)::numeric) + COALESCE(oss.gain_of_owned_shares, (0)::numeric)) + COALESCE(d.value, (0)::numeric)) + COALESCE(bi.value, (0)::numeric)) - e.commision) - COALESCE(d.commision, (0)::numeric)) - COALESCE(bi.commision, (0)::numeric)), 2) AS estimated_gain_costs_inc,
     (cb.value + COALESCE(oss.market_value_base_currency, (0)::numeric)) AS estimated_value,
     COALESCE(round((ab.income - ab.outcome), 2), (0)::numeric) AS annual_balance,
     COALESCE(round((mb.income - mb.outcome), 2), (0)::numeric) AS month_balance
@@ -537,7 +596,7 @@ CREATE VIEW public.portfolios_ext AS
      LEFT JOIN owned_shares_summary oss ON ((oss.portfolio_id = p.portfolio_id)))
      LEFT JOIN annual_balance ab ON ((ab.portfolio_id = p.portfolio_id)))
      LEFT JOIN month_balance mb ON ((mb.portfolio_id = p.portfolio_id)))
-     CROSS JOIN LATERAL ( SELECT round(((((COALESCE(c.value, (0)::numeric) - COALESCE(c.commision, (0)::numeric)) - COALESCE(e.value, (0)::numeric)) - COALESCE(e.commision, (0)::numeric)) - COALESCE(e.tax, (0)::numeric)), 2) AS value) cb);
+     CROSS JOIN LATERAL ( SELECT round((((COALESCE(c.value, (0)::numeric) - COALESCE(c.commision, (0)::numeric)) - COALESCE(e.value, (0)::numeric)) - COALESCE(e.commision, (0)::numeric)), 2) AS value) cb);
 
 
 --
@@ -676,6 +735,14 @@ ALTER TABLE ONLY public.latest_quotes
 
 ALTER TABLE ONLY public.operations
     ADD CONSTRAINT operations_pkey PRIMARY KEY (operation_id);
+
+
+--
+-- Name: operations operations_transaction_id_key; Type: CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operations
+    ADD CONSTRAINT operations_transaction_id_key UNIQUE (transaction_id);
 
 
 --
@@ -830,11 +897,26 @@ CREATE TRIGGER quotes_before_insert_trigger BEFORE INSERT ON public.quotes FOR E
 
 
 --
+-- Name: transactions transactions_sync_funding; Type: TRIGGER; Schema: public; Owner: -
+--
+
+CREATE TRIGGER transactions_sync_funding AFTER INSERT OR UPDATE ON public.transactions FOR EACH ROW EXECUTE FUNCTION public.sync_transaction_funding();
+
+
+--
 -- Name: operations operations_portfolio_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
 --
 
 ALTER TABLE ONLY public.operations
     ADD CONSTRAINT operations_portfolio_id_fkey FOREIGN KEY (portfolio_id) REFERENCES public.portfolios(portfolio_id);
+
+
+--
+-- Name: operations operations_transaction_id_fkey; Type: FK CONSTRAINT; Schema: public; Owner: -
+--
+
+ALTER TABLE ONLY public.operations
+    ADD CONSTRAINT operations_transaction_id_fkey FOREIGN KEY (transaction_id) REFERENCES public.transactions(transaction_id) ON UPDATE CASCADE ON DELETE CASCADE;
 
 
 --
@@ -857,5 +939,5 @@ ALTER TABLE ONLY public.transactions
 -- PostgreSQL database dump complete
 --
 
-\unrestrict JViRuaPR5Ai0g4LCySuNT3zIGqap852Zd0Z8gqGEZKliEPHeXUU0ArCQE9EFcp7
+\unrestrict gdR3YGlUwqATwXr7IkElNInat0ncBSYjpfM8kEfGL9b57iPrT2x9L0d7jPDOhb8
 

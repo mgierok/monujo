@@ -185,7 +185,6 @@ func (m *monujo) listTransactions() {
 			t.Shares,
 			t.Commision,
 			t.ExchangeRate,
-			t.Tax,
 		})
 	}
 
@@ -199,7 +198,6 @@ func (m *monujo) listTransactions() {
 		"Shares",
 		"Commision",
 		"Exchange Rate",
-		"Tax",
 	}
 
 	m.screen.PrintTable(header, data)
@@ -293,8 +291,6 @@ func (m *monujo) putOperation() {
 	m.screen.Clear()
 	o.Commision = m.input.Float("Commision", 0)
 	m.screen.Clear()
-	o.Tax = m.input.Float("Tax", 0)
-	m.screen.Clear()
 
 	summary := [][]interface{}{
 		[]interface{}{"Portfolio ID", o.PortfolioId},
@@ -303,7 +299,6 @@ func (m *monujo) putOperation() {
 		[]interface{}{"Value", o.Value},
 		[]interface{}{"Description", o.Description},
 		[]interface{}{"Commision", o.Commision},
-		[]interface{}{"Tax", o.Tax},
 	}
 
 	m.screen.Clear()
@@ -339,8 +334,6 @@ func (m *monujo) putTransaction() {
 	m.screen.Clear()
 	t.ExchangeRate = m.input.Float("Exchange rate", 1)
 	m.screen.Clear()
-	t.Tax = m.input.Float("Tax", 0)
-	m.screen.Clear()
 
 	summary := [][]interface{}{
 		[]interface{}{"Portfolio ID", t.PortfolioId},
@@ -351,7 +344,6 @@ func (m *monujo) putTransaction() {
 		[]interface{}{"Shares", t.Shares},
 		[]interface{}{"Commision", t.Commision},
 		[]interface{}{"Exchange Rate", t.ExchangeRate},
-		[]interface{}{"Tax", t.Tax},
 	}
 
 	m.screen.Clear()

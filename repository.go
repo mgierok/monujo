@@ -56,15 +56,14 @@ type Operation struct {
 	Value         float64       `db:"value"`
 	Description   string        `db:"description"`
 	Commision     float64       `db:"commision"`
-	Tax           float64       `db:"tax"`
 }
 
 type Operations []Operation
 
 func (r *Repository) StoreOperation(operation Operation) (int64, error) {
 	stmt, err := r.db.PrepareNamed(`
-		INSERT INTO operations (portfolio_id, date, type, value, description, commision, tax)
-		VALUES (:portfolio_id, :date, :type, :value, :description, :commision, :tax)
+		INSERT INTO operations (portfolio_id, date, type, value, description, commision)
+		VALUES (:portfolio_id, :date, :type, :value, :description, :commision)
 		RETURNING operation_id
 	`)
 
@@ -87,8 +86,7 @@ func (r *Repository) PortfolioOperations(portfolio Portfolio) (Operations, error
 		type,
 		value,
 		COALESCE(description, '') AS description,
-		commision,
-		tax
+		commision
 	FROM operations
 	WHERE portfolio_id = $1
 	ORDER BY
@@ -153,7 +151,6 @@ type PortfolioExt struct {
 	CacheValue            sql.NullFloat64 `db:"cache_value"`
 	GainOfSoldShares      sql.NullFloat64 `db:"gain_of_sold_shares"`
 	Commision             sql.NullFloat64 `db:"commision"`
-	Tax                   sql.NullFloat64 `db:"tax"`
 	GainOfOwnedShares     sql.NullFloat64 `db:"gain_of_owned_shares"`
 	EstimatedGain         sql.NullFloat64 `db:"estimated_gain"`
 	EstimatedGainCostsInc sql.NullFloat64 `db:"estimated_gain_costs_inc"`
@@ -167,7 +164,7 @@ type PortfoliosExt []PortfolioExt
 func (r *Repository) PortfoliosExt() (PortfoliosExt, error) {
 	portfolios := PortfoliosExt{}
 	err := r.db.Select(&portfolios, `SELECT e.portfolio_id, e.name, e.currency, p.automatic_funding,
-		e.cache_value, e.gain_of_sold_shares, e.commision, e.tax, e.gain_of_owned_shares,
+		e.cache_value, e.gain_of_sold_shares, e.commision, e.gain_of_owned_shares,
 		e.estimated_gain, e.estimated_gain_costs_inc, e.estimated_value, e.annual_balance, e.month_balance
 		FROM portfolios_ext e JOIN portfolios p ON p.portfolio_id = e.portfolio_id
 		ORDER BY e.portfolio_id`)
@@ -459,15 +456,14 @@ type Transaction struct {
 	Shares        float64   `db:"shares"`
 	Commision     float64   `db:"commision"`
 	ExchangeRate  float64   `db:"exchange_rate"`
-	Tax           float64   `db:"tax"`
 }
 
 type Transactions []Transaction
 
 func (r *Repository) StoreTransaction(transaction Transaction) (int64, error) {
 	stmt, err := r.db.PrepareNamed(`
-		INSERT INTO transactions (portfolio_id, date, ticker, price, currency, shares, commision, exchange_rate, tax)
-		VALUES (:portfolio_id, :date, :ticker, :price, :currency, :shares, :commision, :exchange_rate, :tax)
+		INSERT INTO transactions (portfolio_id, date, ticker, price, currency, shares, commision, exchange_rate)
+		VALUES (:portfolio_id, :date, :ticker, :price, :currency, :shares, :commision, :exchange_rate)
 		RETURNING transaction_id
 	`)
 
@@ -491,8 +487,7 @@ func (r *Repository) PortfolioTransactions(portfolio Portfolio) (Transactions, e
 		currency,
 		shares,
 		commision,
-		exchange_rate,
-		tax
+		exchange_rate
 	FROM transactions
 	WHERE portfolio_id = $1
 	ORDER BY
